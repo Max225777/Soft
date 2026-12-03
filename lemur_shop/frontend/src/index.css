@@ -465,3 +465,20 @@ code {
   color: #fff;
   box-shadow: 0 2px 12px rgba(46,124,246,.4);
 }
+
+/* ❄️ Новогодний снегопад (лёгкий, не блокирует клики) */
+@keyframes snowfall {
+  0%   { transform: translateY(-12px) translateX(0); opacity: 0; }
+  10%  { opacity: .85; }
+  100% { transform: translateY(104vh) translateX(14px); opacity: .15; }
+}
+.snow-layer {
+  position: fixed; inset: 0; overflow: hidden;
+  pointer-events: none; z-index: 4;
+}
+.snow-flake {
+  position: absolute; top: -14px;
+  color: #d8ecff; text-shadow: 0 0 6px rgba(180,220,255,.6);
+  animation: snowfall linear infinite;
+  will-change: transform, opacity;
+}

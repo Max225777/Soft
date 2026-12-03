@@ -1299,12 +1299,18 @@ async def api_buy(body: BuyRequest, user: User = Depends(get_current_user)):
     # Повідомлення покупцю в чат: вітання + номер + час + інструкція + як отримати код
     if _bot:
         try:
-            buy_time = (created_at or datetime.utcnow()).strftime("%d.%m.%Y %H:%M")
+            from datetime import timezone as _tz
+            _dt = (created_at or datetime.utcnow())
+            try:
+                from zoneinfo import ZoneInfo as _ZI
+                buy_time = _dt.replace(tzinfo=_tz.utc).astimezone(_ZI("Europe/Kyiv")).strftime("%d.%m.%Y %H:%M")
+            except Exception:
+                buy_time = _dt.strftime("%d.%m.%Y %H:%M")
             buyer_txt = (
                 "🎄 <b>Поздравляем с покупкой!</b> 🎁\n\n"
                 "Спасибо за заказ в Lemur Shop 🦎 Дарим вам аккаунт с наступающими праздниками! ❄️\n\n"
                 f"📱 Номер аккаунта: <code>{phone}</code>\n"
-                f"🕐 Время покупки: {buy_time} (UTC)\n\n"
+                f"🕐 Время покупки: {buy_time} (Киев)\n\n"
                 "⚠️ <b>ОБЯЗАТЕЛЬНО прочитайте инструкцию</b> перед входом — как закрепить "
                 "аккаунт за собой и что категорически нельзя делать:\n"
                 "👉 https://t.me/LEMUR_SHOP/162\n\n"

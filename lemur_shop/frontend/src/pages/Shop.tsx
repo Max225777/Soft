@@ -202,6 +202,30 @@ function AccountUsageBody() {
   )
 }
 
+// ❄️ Лёгкий новогодний снегопад (поверх фона, клики не блокирует)
+const SNOW_FLAKES = Array.from({ length: 22 }, (_, i) => {
+  const rnd = (s: number) => ((Math.sin(i * 99.13 + s) + 1) / 2)
+  return {
+    left: `${Math.round(rnd(1) * 100)}%`,
+    size: 9 + Math.round(rnd(2) * 12),
+    dur: 7 + Math.round(rnd(3) * 9),
+    delay: -Math.round(rnd(4) * 12),
+    ch: rnd(5) > 0.5 ? '❄' : '•',
+  }
+})
+function Snowfall() {
+  return (
+    <div className="snow-layer" aria-hidden="true">
+      {SNOW_FLAKES.map((f, i) => (
+        <span key={i} className="snow-flake" style={{
+          left: f.left, fontSize: f.size,
+          animationDuration: `${f.dur}s`, animationDelay: `${f.delay}s`,
+        }}>{f.ch}</span>
+      ))}
+    </div>
+  )
+}
+
 type CatSort = 'pop' | 'exp' | 'cheap' | 'az' | 'za'
 
 const SORT_CHIPS: Record<Lang, { key: CatSort; label: string }[]> = {
@@ -387,6 +411,7 @@ export default function Shop({ lang, me, onGoToBalance, onGoToProfile, onBuy }: 
 
     return (
       <div className="page">
+        <Snowfall />
         {/* Top bar: маленький баланс у правому кутку */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', marginBottom: 4 }}>
           <div className="balance-glow" style={{
