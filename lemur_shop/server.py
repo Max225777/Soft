@@ -1296,6 +1296,29 @@ async def api_buy(body: BuyRequest, user: User = Depends(get_current_user)):
             except Exception as e:
                 log.warning("Admin notify failed for %s: %s", admin_id, e)
 
+    # Повідомлення покупцю в чат: вітання + номер + час + інструкція + як отримати код
+    if _bot:
+        try:
+            buy_time = (created_at or datetime.utcnow()).strftime("%d.%m.%Y %H:%M")
+            buyer_txt = (
+                "🎄 <b>Поздравляем с покупкой!</b> 🎁\n\n"
+                "Спасибо за заказ в Lemur Shop 🦎 Дарим вам аккаунт с наступающими праздниками! ❄️\n\n"
+                f"📱 Номер аккаунта: <code>{phone}</code>\n"
+                f"🕐 Время покупки: {buy_time} (UTC)\n\n"
+                "⚠️ <b>ОБЯЗАТЕЛЬНО прочитайте инструкцию</b> перед входом — как закрепить "
+                "аккаунт за собой и что категорически нельзя делать:\n"
+                "👉 https://t.me/LEMUR_SHOP/162\n\n"
+                "🔑 <b>Как получить код входа:</b>\n"
+                "1. Откройте бота\n"
+                "2. Вкладка «Профиль» → «Мои аккаунты»\n"
+                "3. Раскройте стрелочку ▸ нужного аккаунта\n"
+                "4. Там будет номер и кнопка «Получить код»\n\n"
+                "Приятного пользования! 🎅"
+            )
+            await _bot.send_message(user.id, buyer_txt, parse_mode="HTML")
+        except Exception as e:
+            log.warning("Buyer notify failed for %s: %s", user.id, e)
+
     # Публічний пост у канал-вітрину (соц-докз). Без прибутку/витрат — лише
     # хто, що і за скільки. Номер замаскований до перших 3 цифр.
     if _bot and settings.SELL_CHANNEL_USERNAME:

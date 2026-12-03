@@ -399,10 +399,20 @@ export default function Shop({ lang, me, onGoToBalance, onGoToProfile, onBuy }: 
           </div>
         </div>
 
+        {/* Новогодняя плашка в честь праздников */}
+        <div style={{
+          display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
+          background: 'linear-gradient(120deg, rgba(227,53,53,.14), rgba(51,208,122,.14))',
+          border: '1px solid rgba(255,255,255,.12)', borderRadius: 14,
+          padding: '8px 12px', marginBottom: 10, fontSize: 12.5, fontWeight: 700, color: 'var(--text)',
+        }}>
+          🎄❄️ {lang === 'ua' ? 'З прийдешніми святами! Знижки та подарунки' : lang === 'en' ? 'Happy holidays! Discounts & gifts' : 'С наступающими праздниками! Скидки и подарки'} 🎁🎅
+        </div>
+
         {/* Hero */}
         <div style={{ padding: '8px 0 18px', textAlign: 'center' }}>
           <div className="display" style={{ fontSize: 26, color: 'var(--text)' }}>
-            {H.t1}
+            🎄 {H.t1}
             <br />
             <span style={{
               background: 'linear-gradient(120deg, #7DB4FF, #2AABEE)',
