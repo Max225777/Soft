@@ -210,7 +210,6 @@ const SNOW_FLAKES = Array.from({ length: 22 }, (_, i) => {
     size: 9 + Math.round(rnd(2) * 12),
     dur: 7 + Math.round(rnd(3) * 9),
     delay: -Math.round(rnd(4) * 12),
-    ch: rnd(5) > 0.5 ? '❄' : '•',
   }
 })
 function Snowfall() {
@@ -218,9 +217,9 @@ function Snowfall() {
     <div className="snow-layer" aria-hidden="true">
       {SNOW_FLAKES.map((f, i) => (
         <span key={i} className="snow-flake" style={{
-          left: f.left, fontSize: f.size,
+          left: f.left, width: Math.max(3, Math.round(f.size / 3)), height: Math.max(3, Math.round(f.size / 3)),
           animationDuration: `${f.dur}s`, animationDelay: `${f.delay}s`,
-        }}>{f.ch}</span>
+        }} />
       ))}
     </div>
   )
@@ -424,26 +423,45 @@ export default function Shop({ lang, me, onGoToBalance, onGoToProfile, onBuy }: 
           </div>
         </div>
 
-        {/* Новогодняя плашка в честь праздников */}
+        {/* Новогодняя плашка — красно-белое оформление, без эмодзи */}
         <div style={{
-          display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
-          background: 'linear-gradient(120deg, rgba(227,53,53,.14), rgba(51,208,122,.14))',
-          border: '1px solid rgba(255,255,255,.12)', borderRadius: 14,
-          padding: '8px 12px', marginBottom: 10, fontSize: 12.5, fontWeight: 700, color: 'var(--text)',
+          position: 'relative', overflow: 'hidden',
+          background: 'linear-gradient(135deg, #b3122a 0%, #e23744 55%, #8d0f20 100%)',
+          borderRadius: 14, padding: '11px 14px', marginBottom: 12,
+          boxShadow: '0 6px 22px rgba(190,30,45,.35)',
+          border: '1px solid rgba(255,255,255,.18)',
         }}>
-          🎄❄️ {lang === 'ua' ? 'З прийдешніми святами! Знижки та подарунки' : lang === 'en' ? 'Happy holidays! Discounts & gifts' : 'С наступающими праздниками! Скидки и подарки'} 🎁🎅
+          <div style={{
+            textAlign: 'center', color: '#fff', fontWeight: 800, fontSize: 13,
+            letterSpacing: .4, textShadow: '0 1px 6px rgba(0,0,0,.25)',
+          }}>
+            {lang === 'ua' ? 'З прийдешнім Новим роком — знижки та подарунки'
+              : lang === 'en' ? 'Happy New Year — discounts & gifts'
+              : 'С наступающим Новым годом — скидки и подарки'}
+          </div>
+          {/* Красно-белая лента (candy stripe) снизу */}
+          <div style={{
+            position: 'absolute', left: 0, right: 0, bottom: 0, height: 4,
+            backgroundImage: 'repeating-linear-gradient(45deg, #fff 0 8px, #e23744 8px 16px)',
+            opacity: .9,
+          }} />
         </div>
 
         {/* Hero */}
         <div style={{ padding: '8px 0 18px', textAlign: 'center' }}>
           <div className="display" style={{ fontSize: 26, color: 'var(--text)' }}>
-            🎄 {H.t1}
+            {H.t1}
             <br />
             <span style={{
-              background: 'linear-gradient(120deg, #7DB4FF, #2AABEE)',
+              background: 'linear-gradient(120deg, #ff6b6b, #ffffff)',
               WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent', backgroundClip: 'text',
             }}>{H.t2}</span>
           </div>
+          {/* Тонкая красно-белая лента-разделитель */}
+          <div style={{
+            width: 132, height: 3, margin: '12px auto 0', borderRadius: 3,
+            backgroundImage: 'repeating-linear-gradient(45deg, #e23744 0 7px, #fff 7px 14px)',
+          }} />
         </div>
 
         {/* Кроки 1-2-3 */}

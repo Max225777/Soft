@@ -478,7 +478,9 @@ code {
 }
 .snow-flake {
   position: absolute; top: -14px;
-  color: #d8ecff; text-shadow: 0 0 6px rgba(180,220,255,.6);
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 6px rgba(255,255,255,.7);
   animation: snowfall linear infinite;
   will-change: transform, opacity;
 }
