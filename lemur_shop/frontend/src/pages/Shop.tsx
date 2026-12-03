@@ -433,11 +433,14 @@ export default function Shop({ lang, me, onGoToBalance, onGoToProfile, onBuy }: 
         }}>
           <div style={{
             textAlign: 'center', color: '#fff', fontWeight: 800, fontSize: 13,
-            letterSpacing: .4, textShadow: '0 1px 6px rgba(0,0,0,.25)',
+            letterSpacing: .3, textShadow: '0 1px 6px rgba(0,0,0,.25)', lineHeight: 1.45,
           }}>
-            {lang === 'ua' ? 'З прийдешнім Новим роком — знижки та подарунки'
-              : lang === 'en' ? 'Happy New Year — discounts & gifts'
-              : 'С наступающим Новым годом — скидки и подарки'}
+            {lang === 'ua' ? 'З прийдешнім Новим роком — знижки та подарунки!' : lang === 'en' ? 'Happy New Year — discounts & gifts!' : 'С наступающим Новым годом — скидки и подарки!'}
+            <div style={{ fontWeight: 600, fontSize: 11.5, marginTop: 3, color: 'rgba(255,255,255,.92)' }}>
+              {lang === 'ua' ? 'Усі анонси — в каналі ' : lang === 'en' ? 'All announcements in ' : 'Все анонсы — в канале '}
+              <a href="https://t.me/LEMUR_SHOP" target="_blank" rel="noreferrer"
+                 style={{ color: '#fff', fontWeight: 800, textDecoration: 'underline' }}>@LEMUR_SHOP</a>
+            </div>
           </div>
           {/* Красно-белая лента (candy stripe) снизу */}
           <div style={{
