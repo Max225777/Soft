@@ -103,8 +103,8 @@ function ConfirmModal({ cat, me, lang, onConfirm, onCancel }: ConfirmProps) {
         onClick={e => e.stopPropagation()}
         style={{
           width: '100%', maxWidth: 480,
-          background: 'linear-gradient(160deg, #0C1220 0%, #08090F 100%)',
-          border: '1px solid rgba(46,124,246,.3)',
+          background: 'linear-gradient(160deg, #1a0809 0%, #0b0506 100%)',
+          border: '1px solid rgba(226,55,68,.35)',
           borderRadius: '24px 24px 0 0',
           padding: '20px 20px 32px',
         }}
@@ -554,18 +554,17 @@ export default function Shop({ lang, me, onGoToBalance, onGoToProfile, onBuy }: 
 
         {/* TG Accounts card */}
         <div style={{
-          background: 'radial-gradient(130% 100% at 15% 0%, rgba(46,124,246,.18) 0%, transparent 55%), var(--card)',
-          border: '1px solid rgba(46,124,246,.28)',
+          background: 'radial-gradient(130% 100% at 15% 0%, rgba(226,55,68,.20) 0%, transparent 55%), var(--card)',
+          border: '1px solid rgba(226,55,68,.30)',
           borderRadius: 20, padding: '16px 16px', marginBottom: 10,
-          boxShadow: '0 8px 30px rgba(20,60,150,.18)',
+          boxShadow: '0 8px 30px rgba(150,20,30,.22)',
           position: 'relative', overflow: 'hidden',
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 14 }}>
-            <div style={{
-              width: 52, height: 52, borderRadius: 16, flexShrink: 0,
-              background: 'linear-gradient(135deg, #2AABEE, #2E7CF6)',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              boxShadow: '0 4px 14px rgba(46,124,246,.35)', color: '#fff',
+            <div className="poly-tile" style={{
+              width: 54, height: 54, flexShrink: 0,
+              background: 'linear-gradient(135deg, #FF5A5A, #D21F33)',
+              display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff',
             }}>{TG_ICON}</div>
             <div style={{ flex: 1 }}>
               <div style={{ fontWeight: 800, fontSize: 17 }}>{T.tg_accounts}</div>
@@ -585,12 +584,10 @@ export default function Shop({ lang, me, onGoToBalance, onGoToProfile, onBuy }: 
           position: 'relative', overflow: 'hidden',
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 14 }}>
-            <div style={{
-              width: 52, height: 52, borderRadius: 16, flexShrink: 0,
-              background: 'linear-gradient(135deg, #17C0C9, #0E8FA8)',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              boxShadow: '0 4px 14px rgba(23,192,201,.35)',
-              border: '1px solid rgba(255,255,255,.14)',
+            <div className="poly-tile" style={{
+              width: 54, height: 54, flexShrink: 0,
+              background: 'linear-gradient(135deg, #FF5A5A, #D21F33)',
+              display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff',
             }}>{BOOST_ICON}</div>
             <div style={{ flex: 1 }}>
               <div style={{ fontWeight: 800, fontSize: 17 }}>{T.tg_boost}</div>
@@ -889,48 +886,44 @@ export default function Shop({ lang, me, onGoToBalance, onGoToProfile, onBuy }: 
                 setView('smm')
               }
             }}
-            style={{ borderRadius: 20, padding: '16px', marginBottom: 10 }}
+            style={{ borderRadius: 16, padding: '12px 13px', marginBottom: 8 }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-              <div style={{
-                width: 52, height: 52, borderRadius: 16, flexShrink: 0,
-                background: isReactCard ? 'linear-gradient(135deg, #2d2200, #3a2e00)' : 'linear-gradient(135deg, #2AABEE, #2E7CF6)',
-                border: isReactCard ? '1px solid rgba(244,169,0,.3)' : 'none',
+            <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
+              <div className="poly-tile" style={{
+                width: 44, height: 44, flexShrink: 0,
+                background: isReactCard ? 'linear-gradient(135deg, #F5B50A, #b88600)' : 'linear-gradient(135deg, #FF5A5A, #D21F33)',
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
-                fontSize: isReactCard ? 20 : (isViews ? 0 : 25),
-                boxShadow: isReactCard ? '0 4px 14px rgba(244,169,0,.25)' : '0 4px 14px rgba(46,124,246,.4)',
+                fontSize: isReactCard ? 18 : (isViews ? 0 : 22),
                 color: '#fff',
               }}>
                 {isReactCard ? '😊' : isViews ? EYE_ICON : USERS_ICON}
               </div>
 
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontWeight: 800, fontSize: 15 }}>{cardTitle}</div>
+                <div style={{ fontWeight: 800, fontSize: 14.5 }}>{cardTitle}</div>
                 {!isReactCard && !isViews && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 5, fontWeight: 700, fontSize: 12, color: '#7DB4FF' }}>
-                    <span style={{ fontSize: 14 }}>♻️</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 4, fontWeight: 700, fontSize: 11.5, color: '#FF6B6B' }}>
+                    <span style={{ fontSize: 13 }}>♻️</span>
                     <span>{T.smm_guarantee}</span>
                   </div>
                 )}
                 {cardSub}
               </div>
 
-              {/* Right price badge */}
+              {/* Right price badge — компактнее */}
               <div style={{
                 flexShrink: 0,
                 background: 'var(--card2)',
                 border: '1px solid rgba(245,181,10,.3)',
-                borderRadius: 16, padding: '13px 15px',
+                borderRadius: 13, padding: '8px 11px',
                 textAlign: 'center',
               }}>
-                <div style={{ fontWeight: 900, fontSize: 18, color: 'var(--text)', lineHeight: 1 }}>{badgeQty}</div>
-                <div style={{ fontWeight: 700, fontSize: 11, color: 'var(--muted)', whiteSpace: 'nowrap', marginTop: 2 }}>{badgeWord}</div>
-                <div style={{ fontSize: 10, color: 'rgba(255,255,255,.2)', margin: '4px 0' }}>——</div>
-                <div style={{ fontWeight: 900, fontSize: 20, color: 'var(--orange2)', lineHeight: 1 }}>⭐{badgeStars}</div>
-                <div style={{ fontSize: 10, color: 'var(--muted)', marginTop: 2 }}>⭐{badgeStars}</div>
+                <div style={{ fontWeight: 900, fontSize: 16, color: 'var(--text)', lineHeight: 1 }}>{badgeQty}</div>
+                <div style={{ fontWeight: 700, fontSize: 10, color: 'var(--muted)', whiteSpace: 'nowrap', marginTop: 1 }}>{badgeWord}</div>
+                <div style={{ fontWeight: 900, fontSize: 17, color: 'var(--orange2)', lineHeight: 1, marginTop: 4 }}>⭐{badgeStars}</div>
               </div>
 
-              <div style={{ color: '#7DB4FF', fontSize: 18, fontWeight: 300, flexShrink: 0 }}>›</div>
+              <div style={{ color: '#FF6B6B', fontSize: 18, fontWeight: 300, flexShrink: 0 }}>›</div>
             </div>
           </div>
         )

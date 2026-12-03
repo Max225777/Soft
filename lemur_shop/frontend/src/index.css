@@ -498,3 +498,17 @@ code {
   animation: snowfall linear infinite;
   will-change: transform, opacity;
 }
+
+/* Полигональная (октагон) плитка под иконку — геометрический акцент */
+.poly-tile {
+  clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%);
+  filter: drop-shadow(0 5px 13px rgba(0,0,0,.45));
+  position: relative;
+}
+.poly-tile::after {
+  content: '';
+  position: absolute; inset: 0;
+  clip-path: inherit;
+  border: 1px solid rgba(255,255,255,.22);
+  pointer-events: none;
+}
