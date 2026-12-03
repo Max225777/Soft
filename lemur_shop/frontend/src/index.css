@@ -3,15 +3,15 @@
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
 :root {
-  --bg:       #030304;
-  --bg2:      #0A0A0F;
-  --card:     #0D0D13;
-  --card2:    #15151C;
-  --border:   rgba(255,255,255,0.07);
-  --border-a: rgba(46,124,246,.35);
-  --accent:   #2E7CF6;
-  --accent2:  #2AABEE;
-  --accent-soft: rgba(46,124,246,.12);
+  --bg:       #0a0304;
+  --bg2:      #140708;
+  --card:     #170809;
+  --card2:    #210d0f;
+  --border:   rgba(255,120,120,0.10);
+  --border-a: rgba(226,55,68,.40);
+  --accent:   #D21F33;
+  --accent2:  #FF5A5A;
+  --accent-soft: rgba(226,55,68,.12);
   --orange:   #F5B50A;
   --orange2:  #FFC93C;
   --gold:     #FFD700;
@@ -30,11 +30,25 @@
 
 body {
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  background: var(--bg);
+  background:
+    radial-gradient(120% 70% at 50% -10%, rgba(200,30,45,.30) 0%, rgba(120,15,25,.10) 40%, transparent 72%),
+    var(--bg);
+  background-attachment: fixed;
   color: var(--text);
   min-height: 100dvh;
   overscroll-behavior: none;
   -webkit-font-smoothing: antialiased;
+}
+
+/* Глобальная красно-белая новогодняя лента сверху приложения */
+#root::before {
+  content: '';
+  position: fixed;
+  top: 0; left: 0; right: 0;
+  height: 5px;
+  background-image: repeating-linear-gradient(45deg, #e23744 0 10px, #ffffff 10px 20px);
+  z-index: 200;
+  pointer-events: none;
 }
 
 #root {
@@ -71,18 +85,18 @@ body {
 .bd-glow-1 {
   width: 480px; height: 380px;
   left: 50%; top: -180px; transform: translateX(-50%);
-  background: radial-gradient(ellipse, rgba(46,124,246,.22) 0%, rgba(42,86,190,.08) 45%, transparent 70%);
+  background: radial-gradient(ellipse, rgba(226,55,68,.24) 0%, rgba(150,20,30,.09) 45%, transparent 70%);
 }
 .bd-glow-2 {
   width: 420px; height: 420px;
   left: -160px; bottom: -140px;
-  background: radial-gradient(circle, rgba(80,60,200,.12) 0%, transparent 65%);
+  background: radial-gradient(circle, rgba(200,30,45,.12) 0%, transparent 65%);
 }
 .bd-cube {
   position: absolute;
   border-radius: 22%;
-  background: linear-gradient(145deg, #141b2a 0%, #090d16 55%, #10182a 100%);
-  border: 1px solid rgba(120,160,255,.12);
+  background: linear-gradient(145deg, #2a1416 0%, #160909 55%, #2a1012 100%);
+  border: 1px solid rgba(255,160,160,.12);
   box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 18px 40px rgba(0,0,0,.5);
 }
 .bd-cube-1 { width: 84px; height: 84px; left: -26px; top: 16%; transform: rotate(-18deg); animation: bd-float-a 11s ease-in-out infinite; }
@@ -91,9 +105,9 @@ body {
   position: absolute;
   right: 6%; top: 9%;
   width: 64px; height: 64px;
-  color: rgba(42,171,238,.30);
+  color: rgba(255,120,120,.30);
   transform: rotate(-12deg);
-  filter: drop-shadow(0 10px 24px rgba(42,171,238,.25));
+  filter: drop-shadow(0 10px 24px rgba(226,55,68,.25));
   animation: bd-float-c 9s ease-in-out infinite;
 }
 @keyframes bd-float-a {
@@ -161,7 +175,7 @@ body {
 .btn-accent {
   background: linear-gradient(135deg, var(--accent2) 0%, var(--accent) 100%);
   color: #fff;
-  box-shadow: 0 4px 20px rgba(46,124,246,.35);
+  box-shadow: 0 4px 20px rgba(210,31,51,.40);
 }
 
 .btn-secondary {
@@ -228,7 +242,7 @@ body {
 .chip.active {
   background: var(--accent-soft);
   border-color: var(--border-a);
-  color: #7DB4FF;
+  color: #FF8A8A;
 }
 
 /* ── Hero steps ─────────────────────────── */
@@ -237,16 +251,16 @@ body {
   flex: 1;
   position: relative;
   border-radius: 16px;
-  border: 1px solid rgba(120,170,255,.18);
+  border: 1px solid rgba(255,150,150,.20);
   background:
-    radial-gradient(120% 90% at 20% 0%, rgba(90,150,255,.32) 0%, transparent 55%),
-    linear-gradient(160deg, #16345f 0%, #0d1e3e 55%, #081226 100%);
+    radial-gradient(120% 90% at 20% 0%, rgba(255,90,90,.32) 0%, transparent 55%),
+    linear-gradient(160deg, #5f1620 0%, #3e0d14 55%, #260809 100%);
   min-height: 86px;
   display: flex;
   align-items: center;
   justify-content: center;
   overflow: visible;
-  box-shadow: 0 10px 26px rgba(10,30,80,.45), inset 0 1px 0 rgba(255,255,255,.08);
+  box-shadow: 0 10px 26px rgba(80,10,20,.45), inset 0 1px 0 rgba(255,255,255,.08);
 }
 .step-num {
   position: absolute;
@@ -304,7 +318,7 @@ body {
   transition: color .18s;
   padding-bottom: 2px;
 }
-.nav-item.active { color: #7DB4FF; }
+.nav-item.active { color: #FF6B6B; }
 .nav-item svg { width: 22px; height: 22px; transition: transform .2s, color .18s; }
 .nav-item.active svg { transform: scale(1.18) translateY(-1px); }
 .nav-item:active svg { transform: scale(.9); }
@@ -415,14 +429,14 @@ code {
 .btn-green {
   background: linear-gradient(135deg, var(--accent2) 0%, var(--accent) 100%);
   color: #fff;
-  box-shadow: 0 4px 22px rgba(46,124,246,.35);
+  box-shadow: 0 4px 22px rgba(210,31,51,.40);
 }
 .btn-green:disabled { background: var(--card2); box-shadow: none; color: var(--muted); }
 
 /* ── SMM card ───────────────────────────── */
 .smm-card {
-  background: linear-gradient(145deg, #0B1220 0%, #080D18 55%, #0B1424 100%);
-  border: 1px solid rgba(70,130,240,.20);
+  background: linear-gradient(145deg, #20090B 0%, #180809 55%, #220B0D 100%);
+  border: 1px solid rgba(240,90,90,.22);
   position: relative;
   overflow: hidden;
   cursor: pointer;
@@ -432,7 +446,7 @@ code {
 
 /* ── Gradient text ──────────────────────── */
 .text-green-grad {
-  background: linear-gradient(135deg, #6FB3FF, #2E7CF6);
+  background: linear-gradient(135deg, #FF8A8A, #D21F33);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
@@ -463,7 +477,7 @@ code {
   background: linear-gradient(135deg, var(--accent2), var(--accent));
   border-color: var(--accent);
   color: #fff;
-  box-shadow: 0 2px 12px rgba(46,124,246,.4);
+  box-shadow: 0 2px 12px rgba(210,31,51,.45);
 }
 
 /* ❄️ Новогодний снегопад (лёгкий, не блокирует клики) */
