@@ -78,6 +78,46 @@ const BOOST_ICON = (
   </svg>
 )
 
+// Проверка ссылки для накрутки. requirePost=true (реакции/просмотры) — нужна
+// ссылка на ПОСТ открытого канала (…/<число>). Приватные каналы (t.me/c/…),
+// инвайты (t.me/+…, /joinchat/…) — запрещены. Возвращает текст ошибки или null.
+function smmLinkError(raw: string, requirePost: boolean, lang: Lang): string | null {
+  const s = raw.trim()
+  if (!s) return null
+  const L = (ru: string, ua: string, en: string) => (lang === 'ua' ? ua : lang === 'en' ? en : ru)
+  const m = s.match(/^(?:https?:\/\/)?(?:t\.me|telegram\.me)\/(.+)$/i)
+  if (!m) return L('Нужна ссылка вида t.me/username/123', 'Потрібне посилання виду t.me/username/123', 'Need a t.me/username/123 link')
+  const path = m[1].replace(/[?#].*$/, '').replace(/\/+$/, '')
+  const parts = path.split('/')
+  const first = (parts[0] || '').toLowerCase()
+  if (first === 'c' || first.startsWith('+') || first === 'joinchat')
+    return L('Приватный канал не поддерживается — нужен открытый канал с @юзернеймом',
+             'Приватний канал не підтримується — потрібен відкритий канал з @юзернеймом',
+             'Private channels are not supported — use a public channel with a @username')
+  if (!/^[a-zA-Z][a-zA-Z0-9_]{3,}$/.test(parts[0] || ''))
+    return L('Укажите открытый канал с @юзернеймом', 'Вкажіть відкритий канал з @юзернеймом', 'Use a public channel with a @username')
+  if (requirePost && (!parts[1] || !/^\d+$/.test(parts[1])))
+    return L('Нужна ссылка именно на ПОСТ: в конце /<номер>, напр. t.me/channel/123',
+             'Потрібне посилання саме на ПІСТ: у кінці /<номер>, напр. t.me/channel/123',
+             'Link must point to a POST: ends with /<number>, e.g. t.me/channel/123')
+  return null
+}
+
+function SmmLinkHint({ requirePost, lang }: { requirePost: boolean; lang: Lang }) {
+  const txt = lang === 'ua'
+    ? (requirePost
+        ? 'Як отримати: відкрийте пост у каналі → ⋯ / утримання → «Копіювати посилання». Потрібен ВІДКРИТИЙ канал з @юзернеймом, посилання виду t.me/username/123. Приватні (t.me/c/…) не підходять.'
+        : 'Потрібен ВІДКРИТИЙ канал з @юзернеймом (t.me/username). Приватні (t.me/c/…) та інвайти (t.me/+…) не підходять.')
+    : lang === 'en'
+    ? (requirePost
+        ? 'How to get it: open the post in the channel → ⋯ / long-press → “Copy link”. Needs a PUBLIC channel with a @username, link like t.me/username/123. Private (t.me/c/…) won’t work.'
+        : 'Needs a PUBLIC channel with a @username (t.me/username). Private (t.me/c/…) and invites (t.me/+…) won’t work.')
+    : (requirePost
+        ? 'Как получить: откройте пост в канале → ⋯ / долгое нажатие → «Копировать ссылку». Нужен ОТКРЫТЫЙ канал с @юзернеймом, ссылка вида t.me/username/123. Приватные (t.me/c/…) не подходят.'
+        : 'Нужен ОТКРЫТЫЙ канал с @юзернеймом (t.me/username). Приватные (t.me/c/…) и инвайты (t.me/+…) не подходят.')
+  return <div style={{ fontSize: 11, color: 'var(--muted)', lineHeight: 1.5, marginTop: 7 }}>ℹ️ {txt}</div>
+}
+
 interface ConfirmProps {
   cat: Category; me: Me | null; lang: Lang
   onConfirm(): void; onCancel(): void
@@ -894,12 +934,12 @@ export default function Shop({ lang, me, onGoToBalance, onGoToProfile, onBuy }: 
             <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
               <div className="poly-tile" style={{
                 width: 44, height: 44, flexShrink: 0,
-                background: isReactCard ? 'linear-gradient(135deg, #F5B50A, #b88600)' : 'linear-gradient(135deg, #FF5A5A, #D21F33)',
+                background: isReactCard ? 'linear-gradient(135deg, #ff7a7a, #e2143a)' : 'linear-gradient(135deg, #FF5A5A, #D21F33)',
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
-                fontSize: isReactCard ? 18 : (isViews ? 0 : 22),
+                fontSize: isReactCard ? 20 : (isViews ? 0 : 22),
                 color: '#fff',
               }}>
-                {isReactCard ? '😊' : isViews ? EYE_ICON : USERS_ICON}
+                {isReactCard ? '❤' : isViews ? EYE_ICON : USERS_ICON}
               </div>
 
               <div style={{ flex: 1, minWidth: 0 }}>
@@ -955,7 +995,8 @@ export default function Shop({ lang, me, onGoToBalance, onGoToProfile, onBuy }: 
     const effectiveQty = Math.max(svc?.min ?? 15, smmQty)
     const priceStars = svc ? Math.max(1, Math.round(effectiveQty / 100 * svc.price_per_100_stars)) : 0
     const balance = me?.balance_stars ?? 0
-    const canOrder = smmLink.trim().length > 0 && balance >= priceStars && !smmLoading
+    const linkErr = smmLinkError(smmLink, true, lang)   // реакции — всегда ссылка на пост
+    const canOrder = smmLink.trim().length > 0 && !linkErr && balance >= priceStars && !smmLoading
     const REACT_PRESETS = [15, 50, 100, 500, 1000]
 
     async function orderReactions() {
@@ -973,6 +1014,8 @@ export default function Shop({ lang, me, onGoToBalance, onGoToProfile, onBuy }: 
           blocked_channel:      { ru: T.smm_blocked_channel, ua: T.smm_blocked_channel, en: T.smm_blocked_channel },
           user_inactive:        { ru: 'Пост не найден или канал недоступен', ua: 'Пост не знайдено або канал недоступний', en: 'Post not found or channel unavailable' },
           invalid_link:         { ru: 'Неверная ссылка', ua: 'Неправильне посилання', en: 'Invalid link' },
+          private_channel:      { ru: 'Приватный канал не поддерживается — нужен открытый канал с @юзернеймом', ua: 'Приватний канал не підтримується — потрібен відкритий канал з @юзернеймом', en: 'Private channels are not supported — use a public channel with a @username' },
+          need_post_link:       { ru: 'Нужна ссылка на пост: в конце /<номер>', ua: 'Потрібне посилання на пост: у кінці /<номер>', en: 'Link must point to a post: ends with /<number>' },
         }
         const k = Object.keys(errMap).find(k => msg.toLowerCase().includes(k.toLowerCase()))
         const friendly = k ? (errMap[k][lang] ?? errMap[k]['ru']) : (lang === 'ru' ? 'Ошибка сервиса — попробуйте позже' : lang === 'ua' ? 'Помилка сервісу — спробуйте пізніше' : 'Service error — try again later')
@@ -1093,13 +1136,16 @@ export default function Shop({ lang, me, onGoToBalance, onGoToProfile, onBuy }: 
                 style={{
                   width: '100%', boxSizing: 'border-box',
                   background: 'var(--card2)',
-                  border: '1.5px solid ' + (smmLink ? 'rgba(46,124,246,.45)' : 'var(--border)'),
+                  border: '1.5px solid ' + (linkErr ? 'rgba(226,55,68,.6)' : smmLink ? 'rgba(255,90,90,.5)' : 'var(--border)'),
                   borderRadius: 14, padding: '13px 14px 13px 40px',
                   color: 'var(--text)', fontSize: 14,
                   transition: 'border-color .2s', outline: 'none',
                 }}
               />
             </div>
+            {linkErr
+              ? <div style={{ fontSize: 11.5, color: '#FF6B6B', lineHeight: 1.5, marginTop: 7 }}>⚠️ {linkErr}</div>
+              : <SmmLinkHint requirePost={true} lang={lang} />}
           </div>
 
           {/* Quantity */}
@@ -1191,7 +1237,9 @@ export default function Shop({ lang, me, onGoToBalance, onGoToProfile, onBuy }: 
     const effectiveQty = Math.max(svc?.min ?? 10, smmQty)
     const priceStars = svc ? Math.max(1, Math.round(effectiveQty / 100 * svc.price_per_100_stars)) : 0
     const balance = me?.balance_stars ?? 0
-    const canOrder = smmLink.trim().length > 0 && balance >= priceStars && !smmLoading
+    const requirePost = isViews || isReactions   // просмотры/реакции — ссылка на пост; подписчики — на канал
+    const linkErr = smmLinkError(smmLink, requirePost, lang)
+    const canOrder = smmLink.trim().length > 0 && !linkErr && balance >= priceStars && !smmLoading
 
     async function orderSmm() {
       if (!svc || !canOrder) return
@@ -1209,6 +1257,8 @@ export default function Shop({ lang, me, onGoToBalance, onGoToProfile, onBuy }: 
           user_inactive:           { ru: 'Канал не найден или недоступен. Проверьте, что канал публичный', ua: 'Канал не знайдено або недоступний. Перевірте, що канал публічний', en: 'Channel not found or unavailable. Make sure the channel is public' },
           neworder_invalid_link:   { ru: 'Неверная ссылка на канал', ua: 'Неправильне посилання на канал', en: 'Invalid channel link' },
           invalid_link:            { ru: 'Неверная ссылка', ua: 'Неправильне посилання', en: 'Invalid link' },
+          private_channel:         { ru: 'Приватный канал не поддерживается — нужен открытый канал с @юзернеймом', ua: 'Приватний канал не підтримується — потрібен відкритий канал з @юзернеймом', en: 'Private channels are not supported — use a public channel with a @username' },
+          need_post_link:          { ru: 'Нужна ссылка на пост: в конце /<номер>', ua: 'Потрібне посилання на пост: у кінці /<номер>', en: 'Link must point to a post: ends with /<number>' },
           reaction_not_configured: { ru: 'Эта реакция временно недоступна', ua: 'Ця реакція тимчасово недоступна', en: 'This reaction is temporarily unavailable' },
         }
         const key = Object.keys(smmErrMap).find(k => msg.toLowerCase().includes(k.toLowerCase()))
@@ -1343,7 +1393,7 @@ export default function Shop({ lang, me, onGoToBalance, onGoToProfile, onBuy }: 
                 style={{
                   width: '100%', boxSizing: 'border-box',
                   background: 'var(--card2)',
-                  border: '1.5px solid ' + (smmLink ? 'rgba(46,124,246,.45)' : 'var(--border)'),
+                  border: '1.5px solid ' + (linkErr ? 'rgba(226,55,68,.6)' : smmLink ? 'rgba(255,90,90,.5)' : 'var(--border)'),
                   borderRadius: 14, padding: '13px 14px 13px 40px',
                   color: 'var(--text)', fontSize: 14,
                   transition: 'border-color .2s',
@@ -1351,6 +1401,9 @@ export default function Shop({ lang, me, onGoToBalance, onGoToProfile, onBuy }: 
                 }}
               />
             </div>
+            {linkErr
+              ? <div style={{ fontSize: 11.5, color: '#FF6B6B', lineHeight: 1.5, marginTop: 7 }}>⚠️ {linkErr}</div>
+              : <SmmLinkHint requirePost={requirePost} lang={lang} />}
           </div>
 
           {/* Quantity */}

@@ -4802,6 +4802,27 @@ class SmmOrderRequest(BaseModel):
 BLOCKED_SMM_CHANNELS = {"lemur_shop", "LEMUR_SHOP"}
 
 
+def _smm_link_bad(link: str, require_post: bool) -> str | None:
+    """Серверна перевірка посилання: відкритий канал з @юзернеймом.
+    require_post=True (перегляди/реакції) → потрібне посилання на ПОСТ (…/<число>).
+    Приватні (t.me/c/…) та інвайти (t.me/+…, /joinchat/…) — заборонені.
+    Повертає код помилки або None."""
+    s = (link or "").strip()
+    m = _re.match(r'^(?:https?://)?(?:t\.me|telegram\.me)/(.+)$', s, _re.I)
+    if not m:
+        return "invalid_link"
+    path = _re.sub(r'[?#].*$', '', m.group(1)).rstrip('/')
+    parts = path.split('/')
+    first = (parts[0] or '').lower()
+    if first == 'c' or first.startswith('+') or first == 'joinchat':
+        return "private_channel"
+    if not _re.match(r'^[A-Za-z][A-Za-z0-9_]{3,}$', parts[0] or ''):
+        return "invalid_link"
+    if require_post and (len(parts) < 2 or not parts[1].isdigit()):
+        return "need_post_link"
+    return None
+
+
 @app.post("/api/smm/order")
 async def api_smm_order(body: SmmOrderRequest, user: User = Depends(get_current_user)):
     from lemur_shop.services.smm import SMM_SERVICES, SmmApiError, place_order, normalize_tg_link
@@ -4816,6 +4837,12 @@ async def api_smm_order(body: SmmOrderRequest, user: User = Depends(get_current_
     link_lower = body.link.lower()
     if any(c.lower() in link_lower for c in BLOCKED_SMM_CHANNELS):
         raise HTTPException(400, "blocked_channel")
+
+    # Перевірка типу посилання: перегляди/реакції → пост; підписники → канал.
+    _require_post = body.service_key == "tg_views" or body.service_key.startswith("tg_react")
+    _bad = _smm_link_bad(body.link, _require_post)
+    if _bad:
+        raise HTTPException(400, _bad)
 
     price_stars = max(1, round(body.quantity / 100 * svc["price_per_100_stars"]))
     # Швидка попередня перевірка (до зовнішнього API-виклику)
