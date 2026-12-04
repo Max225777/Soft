@@ -1247,7 +1247,7 @@ export default function Shop({ lang, me, onGoToBalance, onGoToProfile, onBuy }: 
             disabled={!canOrder || smmLoading}
             onClick={orderReactions}
           >
-            {smmLoading ? '⏳ ...' : smmLink.trim() ? `${T.smm_order_btn} — $⭐{priceStars}` : T.smm_enter_link}
+            {smmLoading ? '⏳ ...' : smmLink.trim() ? `${T.smm_order_btn} · ${effectiveQty} ${T.smm_reactions_word}` : T.smm_enter_link}
           </button>
         </div>
       </div>
@@ -1511,7 +1511,7 @@ export default function Shop({ lang, me, onGoToBalance, onGoToProfile, onBuy }: 
             disabled={!canOrder || smmLoading}
             onClick={orderSmm}
           >
-            {smmLoading ? '⏳ ...' : smmLink.trim() ? `${T.smm_order_btn} — $⭐{priceStars}` : T.smm_enter_link}
+            {smmLoading ? '⏳ ...' : smmLink.trim() ? `${T.smm_order_btn} · ${effectiveQty} ${isViews ? T.smm_views_word : T.smm_subs_word}` : T.smm_enter_link}
           </button>
         </div>
       </div>
