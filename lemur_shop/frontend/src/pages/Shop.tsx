@@ -104,19 +104,45 @@ function smmLinkError(raw: string, requirePost: boolean, lang: Lang): string | n
 }
 
 function SmmLinkHint({ requirePost, lang }: { requirePost: boolean; lang: Lang }) {
-  const txt = lang === 'ua'
-    ? (requirePost
-        ? 'Як отримати: відкрийте пост у каналі → ⋯ / утримання → «Копіювати посилання». Потрібен ВІДКРИТИЙ канал з @юзернеймом, посилання виду t.me/username/123. Приватні (t.me/c/…) не підходять.'
-        : 'Потрібен ВІДКРИТИЙ канал з @юзернеймом (t.me/username). Приватні (t.me/c/…) та інвайти (t.me/+…) не підходять.')
+  const data = (lang === 'ua'
+    ? {
+        title: requirePost ? 'Потрібне посилання на ПІСТ відкритого каналу:' : 'Потрібне посилання на ВІДКРИТИЙ канал:',
+        lines: requirePost
+          ? ['Канал публічний, з @юзернеймом', 'Вид: t.me/username/123 (у кінці — номер поста)', 'Скопіювати: відкрийте пост → ⋯ / утримання → «Копіювати посилання»', 'Приватні (t.me/c/…) та інвайти (t.me/+…) не підходять']
+          : ['Канал публічний, з @юзернеймом (t.me/username)', 'Приватні (t.me/c/…) та інвайти (t.me/+…) не підходять'],
+      }
     : lang === 'en'
-    ? (requirePost
-        ? 'How to get it: open the post in the channel → ⋯ / long-press → “Copy link”. Needs a PUBLIC channel with a @username, link like t.me/username/123. Private (t.me/c/…) won’t work.'
-        : 'Needs a PUBLIC channel with a @username (t.me/username). Private (t.me/c/…) and invites (t.me/+…) won’t work.')
-    : (requirePost
-        ? 'Как получить: откройте пост в канале → ⋯ / долгое нажатие → «Копировать ссылку». Нужен ОТКРЫТЫЙ канал с @юзернеймом, ссылка вида t.me/username/123. Приватные (t.me/c/…) не подходят.'
-        : 'Нужен ОТКРЫТЫЙ канал с @юзернеймом (t.me/username). Приватные (t.me/c/…) и инвайты (t.me/+…) не подходят.')
-  return <div style={{ fontSize: 11, color: 'var(--muted)', lineHeight: 1.5, marginTop: 7 }}>ℹ️ {txt}</div>
+    ? {
+        title: requirePost ? 'A link to a POST of a public channel is required:' : 'A link to a PUBLIC channel is required:',
+        lines: requirePost
+          ? ['Channel must be public (with a @username)', 'Format: t.me/username/123 (ends with the post number)', 'How to copy: open the post → ⋯ / long-press → “Copy link”', 'Private (t.me/c/…) and invites (t.me/+…) won’t work']
+          : ['Channel must be public (with a @username): t.me/username', 'Private (t.me/c/…) and invites (t.me/+…) won’t work'],
+      }
+    : {
+        title: requirePost ? 'Нужна ссылка на ПОСТ открытого канала:' : 'Нужна ссылка на ОТКРЫТЫЙ канал:',
+        lines: requirePost
+          ? ['Канал публичный, с @юзернеймом', 'Вид: t.me/username/123 (в конце — номер поста)', 'Как скопировать: откройте пост → ⋯ / долгое нажатие → «Копировать ссылку»', 'Приватные (t.me/c/…) и инвайты (t.me/+…) не подходят']
+          : ['Канал публичный, с @юзернеймом (t.me/username)', 'Приватные (t.me/c/…) и инвайты (t.me/+…) не подходят'],
+      })
+  return (
+    <div style={{
+      marginTop: 8, padding: '9px 11px', borderRadius: 10,
+      background: 'rgba(255,255,255,.03)', border: '1px solid var(--border)',
+      fontSize: 11.5, color: 'var(--text2)', lineHeight: 1.55,
+    }}>
+      <div style={{ fontWeight: 700, color: 'var(--text)', marginBottom: 3 }}>ℹ️ {data.title}</div>
+      {data.lines.map((l, i) => (
+        <div key={i} style={{ color: 'var(--muted)' }}>• {l}</div>
+      ))}
+    </div>
+  )
 }
+
+const HEART_ICON = (
+  <svg viewBox="0 0 24 24" fill="#fff" width="22" height="22">
+    <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
+  </svg>
+)
 
 interface ConfirmProps {
   cat: Category; me: Me | null; lang: Lang
@@ -936,10 +962,10 @@ export default function Shop({ lang, me, onGoToBalance, onGoToProfile, onBuy }: 
                 width: 44, height: 44, flexShrink: 0,
                 background: isReactCard ? 'linear-gradient(135deg, #ff7a7a, #e2143a)' : 'linear-gradient(135deg, #FF5A5A, #D21F33)',
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
-                fontSize: isReactCard ? 20 : (isViews ? 0 : 22),
+                fontSize: isViews ? 0 : 22,
                 color: '#fff',
               }}>
-                {isReactCard ? '❤' : isViews ? EYE_ICON : USERS_ICON}
+                {isReactCard ? HEART_ICON : isViews ? EYE_ICON : USERS_ICON}
               </div>
 
               <div style={{ flex: 1, minWidth: 0 }}>
@@ -1143,9 +1169,8 @@ export default function Shop({ lang, me, onGoToBalance, onGoToProfile, onBuy }: 
                 }}
               />
             </div>
-            {linkErr
-              ? <div style={{ fontSize: 11.5, color: '#FF6B6B', lineHeight: 1.5, marginTop: 7 }}>⚠️ {linkErr}</div>
-              : <SmmLinkHint requirePost={true} lang={lang} />}
+            {linkErr && <div style={{ fontSize: 11.5, color: '#FF6B6B', lineHeight: 1.5, marginTop: 7, fontWeight: 700 }}>⚠️ {linkErr}</div>}
+            <SmmLinkHint requirePost={true} lang={lang} />
           </div>
 
           {/* Quantity */}
@@ -1401,9 +1426,8 @@ export default function Shop({ lang, me, onGoToBalance, onGoToProfile, onBuy }: 
                 }}
               />
             </div>
-            {linkErr
-              ? <div style={{ fontSize: 11.5, color: '#FF6B6B', lineHeight: 1.5, marginTop: 7 }}>⚠️ {linkErr}</div>
-              : <SmmLinkHint requirePost={requirePost} lang={lang} />}
+            {linkErr && <div style={{ fontSize: 11.5, color: '#FF6B6B', lineHeight: 1.5, marginTop: 7, fontWeight: 700 }}>⚠️ {linkErr}</div>}
+            <SmmLinkHint requirePost={requirePost} lang={lang} />
           </div>
 
           {/* Quantity */}
