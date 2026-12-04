@@ -51,7 +51,12 @@ function ExpandPanel({ children }: { children: React.ReactNode }) {
 
 export default function Balance({ me, lang, balanceDiff }: Props) {
   const T = getT(lang)
-  const [open, setOpen] = useState<'crypto' | 'heleket' | 'platega' | 'stars' | null>(null)
+  const [open, setOpen] = useState<'crypto' | 'heleket' | 'platega' | 'cashera' | 'stars' | null>(null)
+  const [casheraAmount, setCasheraAmount] = useState(0)   // ₽
+  const [customRub, setCustomRub] = useState('')
+  const [casheraLoading, setCasheraLoading] = useState(false)
+  const [casheraError, setCasheraError] = useState<string | null>(null)
+  const [casheraUrl, setCasheraUrl] = useState<string | null>(null)
   const [promoCode, setPromoCode] = useState('')
   const [promoLoading, setPromoLoading] = useState(false)
   const [promoResult, setPromoResult] = useState<{ ok: boolean; stars?: number; error?: string } | null>(null)
@@ -169,6 +174,26 @@ export default function Balance({ me, lang, balanceDiff }: Props) {
     } catch (e: any) { setPlategaError(e.message ?? 'Error') }
     finally { setPlategaLoading(false) }
   }
+  async function payCashera(amount_rub: number) {
+    if (amount_rub < 10 || casheraLoading) return
+    setCasheraLoading(true); setCasheraError(null); setCasheraUrl(null)
+    try {
+      const { url } = await api.casheraCreate(amount_rub)
+      // Прямая ссылка-кнопка (referrerPolicy=origin) — рендерим <a>, не openLink,
+      // чтобы форма оплаты получила origin в Referer (требование Cashera).
+      setCasheraUrl(url)
+    } catch (e: any) {
+      const m = e?.message ?? 'Error'
+      setCasheraError(
+        m.includes('not configured') ? (lang === 'ru' ? 'СБП временно недоступно' : lang === 'ua' ? 'СБП тимчасово недоступно' : 'SBP temporarily unavailable')
+        : m.includes('rate') ? (lang === 'ru' ? 'Курс недоступен, попробуйте позже' : lang === 'ua' ? 'Курс недоступний, спробуйте пізніше' : 'Rate unavailable, try later')
+        : (lang === 'ru' ? 'Ошибка создания счёта' : lang === 'ua' ? 'Помилка створення рахунку' : 'Failed to create invoice'))
+    } finally { setCasheraLoading(false) }
+  }
+  function toggleCashera() {
+    if (open === 'cashera') { setOpen(null); return }
+    setCasheraError(null); setCasheraAmount(0); setCustomRub(''); setCasheraUrl(null); setOpen('cashera')
+  }
   function togglePlatega() {
     if (open === 'platega') { setOpen(null); return }
     setPlategaError(null); setPlategaAmount(0); setCustomUsdP(''); setOpen('platega')
@@ -260,29 +285,71 @@ export default function Balance({ me, lang, balanceDiff }: Props) {
         {lang === 'ru' ? 'СПОСОБЫ ПОПОЛНЕНИЯ' : lang === 'ua' ? 'СПОСОБИ ПОПОВНЕННЯ' : 'TOP UP METHODS'}
       </div>
 
-      {/* СБП (Platega) card — временно отключено */}
+      {/* СБП (Cashera) card */}
       <div style={{
-        background: 'var(--card)',
-        border: '1px solid var(--border)',
-        borderRadius: 14, marginBottom: 8, overflow: 'hidden', opacity: 0.55,
+        background: 'linear-gradient(135deg, rgba(226,55,68,.08), rgba(226,55,68,.03))',
+        border: '1px solid rgba(226,55,68,.22)',
+        borderRadius: 14, marginBottom: 8, overflow: 'hidden',
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '14px 16px', cursor: 'not-allowed' }}>
+        <div
+          style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '14px 16px', cursor: 'pointer' }}
+          onClick={toggleCashera}
+        >
           <div style={{
             width: 38, height: 38, borderRadius: 11, flexShrink: 0,
-            background: 'rgba(255,255,255,.05)', border: '1px solid var(--border)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 20, filter: 'grayscale(1)',
+            background: 'rgba(226,55,68,.15)', border: '1px solid rgba(226,55,68,.3)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 20,
           }}>🏦</div>
           <div style={{ flex: 1 }}>
-            <div style={{ fontWeight: 700, fontSize: 15, color: 'var(--muted)' }}>СБП</div>
+            <div style={{ fontWeight: 700, fontSize: 15, color: '#FF6B6B' }}>СБП</div>
             <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
-              {lang === 'ru' ? '⏳ Временно недоступно' : lang === 'ua' ? '⏳ Тимчасово недоступно' : '⏳ Temporarily unavailable'}
+              {lang === 'ru' ? 'Оплата картой РФ · рубли' : lang === 'ua' ? 'Оплата карткою РФ · рублі' : 'SBP · rubles'}
             </div>
           </div>
-          <div style={{
-            fontSize: 10, fontWeight: 700, color: 'var(--muted)', border: '1px solid var(--border)',
-            borderRadius: 8, padding: '3px 8px', flexShrink: 0,
-          }}>OFF</div>
+          <div style={{ color: 'var(--muted)', fontSize: 18, transition: 'transform .2s', transform: open === 'cashera' ? 'rotate(90deg)' : '' }}>›</div>
         </div>
+
+        {open === 'cashera' && (
+          <ExpandPanel>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginBottom: 10 }}>
+              {PRESETS_RUB.map(p => (
+                <button key={p} onClick={() => { setCasheraAmount(p); setCustomRub(''); setCasheraUrl(null) }}
+                  style={presetBtn(casheraAmount === p && !customRub)}>{p} ₽</button>
+              ))}
+            </div>
+            <input
+              type="number" min="10" step="10"
+              placeholder={lang === 'ua' ? 'Сума від 10 ₽' : lang === 'ru' ? 'Сумма от 10 ₽' : 'Amount from 10 ₽'}
+              value={customRub}
+              onChange={e => { setCustomRub(e.target.value); setCasheraAmount(parseFloat(e.target.value) || 0); setCasheraUrl(null) }}
+              style={{ ...inputStyle, marginBottom: 10 }}
+            />
+            {casheraError && <div style={{ marginBottom: 8, fontSize: 13, color: 'var(--red)' }}>{casheraError}</div>}
+            {casheraUrl ? (
+              <>
+                <a
+                  href={casheraUrl}
+                  target="_blank"
+                  rel="noopener"
+                  referrerPolicy="origin"
+                  className="btn btn-primary"
+                  style={{ display: 'flex', background: 'linear-gradient(135deg, #e23744, #b3122a)', textDecoration: 'none' }}
+                >
+                  {lang === 'ru' ? `Оплатить ${casheraAmount} ₽` : lang === 'ua' ? `Сплатити ${casheraAmount} ₽` : `Pay ${casheraAmount} ₽`} →
+                </a>
+                <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 8, textAlign: 'center' }}>{afterLabel}</div>
+              </>
+            ) : (
+              <button className="btn btn-primary" disabled={casheraAmount < 10 || casheraLoading}
+                onClick={() => payCashera(casheraAmount)}
+                style={{ background: 'linear-gradient(135deg, #e23744, #b3122a)' }}>
+                {casheraLoading ? '⏳...' : casheraAmount >= 10
+                  ? (lang === 'ru' ? `Создать счёт на ${casheraAmount} ₽` : lang === 'ua' ? `Створити рахунок на ${casheraAmount} ₽` : `Create invoice for ${casheraAmount} ₽`)
+                  : (lang === 'ru' ? 'Выберите сумму' : lang === 'ua' ? 'Оберіть суму' : 'Choose amount')}
+              </button>
+            )}
+          </ExpandPanel>
+        )}
       </div>
 
       {/* Stars card */}

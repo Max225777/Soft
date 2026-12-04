@@ -49,6 +49,14 @@ class Settings(BaseSettings):
     # Код методу СБП у Platega (перевір у доках; зазвичай 2). Card = 1.
     PLATEGA_SBP_METHOD: int = 2
 
+    # Cashera (СБП). Ключі з дешборду Cashera. API-ключ (pk_...) йде в заголовку
+    # X-Api-Key; секрет (sk_...) — для перевірки автентичності вебхуків (X-Secret).
+    # ЗБЕРІГАЮТЬСЯ ЛИШЕ В ENV, ніколи в коді/клієнті/логах.
+    CASHERA_API_KEY: str = ""
+    CASHERA_API_SECRET: str = ""
+    CASHERA_API_BASE: str = "https://api.cashera.cash/api/v1"
+    CASHERA_SBP_METHOD: str = "sbp"
+
     SMMWAY_API_KEY: str = ""
     PREVIEW_MODE: bool = False
 

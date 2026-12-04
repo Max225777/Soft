@@ -351,6 +351,41 @@ async def cmd_platega_check(message: Message) -> None:
         await message.answer(f"⚠️ {msg}", parse_mode="HTML")
 
 
+@router.message(Command("cashera_check"), IsAdmin())
+async def cmd_cashera_check(message: Message) -> None:
+    """Ручна звірка СБП-платежу Cashera: /cashera_check «external_id|uuid».
+    Запитує статус у Cashera й, якщо paid, зараховує (ідемпотентно)."""
+    parts = (message.text or "").split()
+    if len(parts) != 2:
+        await message.answer(
+            "Використання: /cashera_check «external_id або uuid»", parse_mode=None)
+        return
+    ident = parts[1].strip()
+    from lemur_shop.server import _cashera_query, _cashera_credit, CASHERA_PAID
+
+    by_ext = ident.startswith("topup_")
+    q = await _cashera_query(ident, by_external=by_ext)
+    tx = (q or {}).get("transaction") or q or {}
+    if not q:
+        await message.answer(
+            f"❌ Не вдалося отримати статус <code>{ident}</code> у Cashera.\n"
+            f"Або зарахуй вручну: /topup «user_id» «зірки»", parse_mode="HTML")
+        return
+    status = str(tx.get("status") or "").lower()
+    external_id = str(tx.get("external_id") or (ident if by_ext else ""))
+    tx_uuid = str(tx.get("uuid") or (ident if not by_ext else ""))
+    if status != CASHERA_PAID:
+        await message.answer(
+            f"ℹ️ Транзакція <code>{ident}</code> має статус <b>{status or '—'}</b> — не оплачено.",
+            parse_mode="HTML")
+        return
+    if not external_id:
+        await message.answer("⚠️ У відповіді немає external_id — зарахуй вручну /topup.", parse_mode="HTML")
+        return
+    ok, msg = await _cashera_credit(external_id, tx_uuid)
+    await message.answer(("✅ " if ok else "⚠️ ") + msg, parse_mode="HTML")
+
+
 @router.message(Command("promocheck", "promo_check", "checkpromo"), IsAdmin())
 async def cmd_promo_check(message: Message) -> None:
     """Ручна перевірка всіх учасників промо (біо + прізвище) У ФОНІ + звіт у чат.

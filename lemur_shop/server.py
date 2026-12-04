@@ -28,7 +28,7 @@ from sqlalchemy.exc import IntegrityError
 from lemur_shop.api.lolz import LolzApiError
 from lemur_shop.config import settings
 from lemur_shop.db.init import create_tables
-from lemur_shop.db.models import BioPromo, FortuneSpin, FortunePool, NftRental, NftUsername, Order, PartnerEarning, PartnerLink, PartnerPayout, PromoCode, PromoActivation, ReferralPayout, TopUp, User
+from lemur_shop.db.models import BioPromo, CasheraPayment, FortuneSpin, FortunePool, NftRental, NftUsername, Order, PartnerEarning, PartnerLink, PartnerPayout, PromoCode, PromoActivation, ReferralPayout, TopUp, User
 from lemur_shop.db.session import AsyncSessionLocal
 from decimal import Decimal
 
@@ -3334,19 +3334,273 @@ async def platega_notify(request: Request):
 
 
 # ─── Cashera (СБП) ──────────────────────────────────────────────────────────────
-# Поки що — лог-стаб колбека: логуємо СИРИЙ формат (заголовки + тіло), щоб побачити
-# точну структуру та підпис з реального тестового платежу. Після цього додамо
-# авторитетну перевірку підпису + ідемпотентне зарахування (як у Stars/крипти).
-@app.api_route("/api/cashera/notify", methods=["POST", "GET"])
-async def cashera_notify(request: Request):
+# Інтеграція server-to-server, JSON. Суми — ЦІЛІ в мінорних одиницях (RUB*100).
+# Ключі лише в ENV: X-Api-Key (pk_...) для запитів, X-Secret (sk_...) для перевірки
+# автентичності вебхуків. Зарахування — ідемпотентне (TopUp.charge_id + прапорець).
+CASHERA_PAID = "paid"
+
+
+def _cashera_headers() -> dict:
+    return {
+        "X-Api-Key": settings.CASHERA_API_KEY,
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+    }
+
+
+class CasheraCreateRequest(BaseModel):
+    amount_rub: float
+
+
+@app.post("/api/cashera/create")
+async def api_cashera_create(body: CasheraCreateRequest, user: User = Depends(get_current_user)):
+    if not settings.CASHERA_API_KEY:
+        raise HTTPException(status_code=503, detail="Cashera not configured")
+    # СБП — у рублях. Баланс зараховуємо в $ за курсом (як і інші методи).
+    amount_rub = round(body.amount_rub, 2)
+    if amount_rub < 10 or amount_rub > 100000:
+        raise HTTPException(status_code=400, detail="Invalid amount")
+    amount_minor = int(round(amount_rub * 100))   # RUB → мінорні одиниці (копійки)
+
+    rub_rate = await get_rate("RUB")
+    if not rub_rate or float(rub_rate) <= 0:
+        raise HTTPException(status_code=503, detail="rate_unavailable")
+    amount_usd = round(amount_rub / float(rub_rate), 4)
+    if amount_usd <= 0:
+        raise HTTPException(status_code=400, detail="Invalid amount")
+
+    base = settings.WEBAPP_URL.rstrip("/") if settings.WEBAPP_URL else ""
+    if not base.startswith("https://"):
+        raise HTTPException(status_code=503, detail="Public HTTPS host required")
+    bot_link = f"https://t.me/{_BOT_USERNAME}" if _BOT_USERNAME else "https://t.me"
+
+    # external_id кодує кому й скільки зараховувати (у центах USD) + нонс
+    external_id = f"topup_{user.id}_{int(round(amount_usd * 100))}_{_uuid.uuid4().hex[:8]}"
+    req_body = {
+        "amount": amount_minor,
+        "currency": "RUB",
+        "payment_method": settings.CASHERA_SBP_METHOD,
+        "external_id": external_id,
+        "description": f"Пополнение баланса Lemur Shop (${amount_usd:.2f})"[:255],
+        "callback_url": base + "/webhooks/cashera",
+        "success_url": bot_link,
+        "fail_url": bot_link,
+    }
+
+    data: dict | None = None
+    last_err = ""
+    # Повтор того ж external_id безпечний (Cashera ідемпотентна): ретраїмо мережу/5xx/429
+    for attempt in range(4):
+        try:
+            async with httpx.AsyncClient(timeout=25) as c:
+                r = await c.post(f"{settings.CASHERA_API_BASE}/integration/transactions",
+                                 json=req_body, headers=_cashera_headers())
+            if r.status_code in (200, 201):
+                data = r.json()
+                break
+            if r.status_code in (401, 403, 422):
+                log.warning("Cashera create %s external_id=%s: %s", r.status_code, external_id, r.text[:300])
+                raise HTTPException(status_code=502, detail="cashera_error")
+            if r.status_code == 429 or r.status_code >= 500:
+                last_err = f"http {r.status_code}"
+                await asyncio.sleep(2 ** attempt)
+                continue
+            last_err = f"http {r.status_code}: {r.text[:200]}"
+            break
+        except HTTPException:
+            raise
+        except Exception as e:
+            last_err = str(e)
+            await asyncio.sleep(2 ** attempt)
+            continue
+
+    if not data:
+        log.warning("Cashera create failed external_id=%s: %s", external_id, last_err)
+        raise HTTPException(status_code=502, detail="cashera_error")
+
+    tx_uuid = str(data.get("uuid") or "")
+    payment_url = data.get("payment_url") or ""
+    status = str(data.get("status") or "pending")
+    if not payment_url:
+        log.warning("Cashera create — no payment_url external_id=%s: %s", external_id, str(data)[:300])
+        raise HTTPException(status_code=502, detail="cashera_error")
+
+    async with AsyncSessionLocal() as s:
+        async with s.begin():
+            row = await s.get(CasheraPayment, external_id)
+            if row:
+                row.uuid = tx_uuid or row.uuid
+                row.status = status
+            else:
+                s.add(CasheraPayment(
+                    external_id=external_id, uuid=(tx_uuid or None), user_id=user.id,
+                    amount_minor=amount_minor, currency="RUB",
+                    amount_usd=Decimal(str(amount_usd)), status=status,
+                ))
+    log.info("Cashera create: user=%s ext=%s uuid=%s amount=%s(minor) status=%s",
+             user.id, external_id, tx_uuid, amount_minor, status)
+    # payment_url використовуємо ЦІЛКОМ (домен може бути payform.cloud / індивідуальний)
+    return {"url": payment_url, "uuid": tx_uuid, "external_id": external_id, "amount_rub": amount_rub}
+
+
+async def _cashera_query(ident: str, by_external: bool = False) -> dict | None:
+    """Авторитетний запит статусу транзакції в Cashera (резерв, якщо вебхук не дійшов)."""
+    if not ident or not settings.CASHERA_API_KEY:
+        return None
+    path = (f"/integration/transactions/by-external-id/{ident}" if by_external
+            else f"/integration/transactions/{ident}")
     try:
-        raw = (await request.body()).decode("utf-8", "replace")
+        async with httpx.AsyncClient(timeout=15) as c:
+            r = await c.get(f"{settings.CASHERA_API_BASE}{path}", headers=_cashera_headers())
+        if r.status_code == 200:
+            return r.json()
+        log.warning("Cashera query %s %s: %s", path, r.status_code, r.text[:200])
+    except Exception as e:
+        log.warning("Cashera query error %s: %s", path, e)
+    return None
+
+
+async def _cashera_credit(external_id: str, tx_uuid: str) -> tuple[bool, str]:
+    """Ідемпотентне зарахування СБП-поповнення за записом CasheraPayment.
+    Захист від подвійного: прапорець row.credited (під FOR UPDATE) + unique charge_id."""
+    uid = None
+    stars = 0
+    new_balance = 0
+    uname = None
+    credited_now = False
+    try:
+        async with AsyncSessionLocal() as s:
+            async with s.begin():
+                row = await s.get(CasheraPayment, external_id, with_for_update=True)
+                if not row:
+                    return False, "attempt not found"
+                uid = row.user_id
+                if row.credited:
+                    return True, "already credited"
+                user = await s.get(User, row.user_id, with_for_update=True)
+                if not user:
+                    return False, f"user {row.user_id} not found"
+                amount_usd = Decimal(str(row.amount_usd))
+                stars = round(float(amount_usd) / settings.STAR_DISPLAY_USD)
+                user.balance_stars = user.balance_stars + stars
+                user.balance_usd = user.balance_usd + amount_usd
+                s.add(TopUp(
+                    user_id=row.user_id, amount_usd=amount_usd, amount_stars=stars,
+                    admin_id=-1, method="sbp", charge_id=f"cashera:{tx_uuid or external_id}",
+                ))
+                row.credited = True
+                row.status = "paid"
+                row.paid_at = datetime.utcnow()
+                new_balance = user.balance_stars
+                uname = user.username
+                credited_now = True
+    except IntegrityError:
+        log.warning("Cashera DUPLICATE charge ext=%s uuid=%s — skip", external_id, tx_uuid)
+        return True, "duplicate charge_id"
+
+    if credited_now and _bot:
+        try:
+            await _bot.send_message(
+                uid,
+                f"✅ Баланс пополнен через СБП!\n\n"
+                f"⭐ +{stars}\n"
+                f"💫 Новый баланс: <b>⭐{new_balance}</b>",
+                parse_mode="HTML",
+            )
+        except Exception:
+            pass
+        if settings.ADMIN_IDS:
+            who = f"@{uname}" if uname else f"ID:{uid}"
+            txt = (
+                f"🏦 <b>Пополнение через СБП (Cashera)!</b>\n\n"
+                f"👤 {who} (<code>{uid}</code>)\n"
+                f"⭐ Зачислено: <b>+{stars}</b>\n"
+                f"💫 Баланс: <b>⭐{new_balance}</b>"
+            )
+            for admin_id in settings.ADMIN_IDS:
+                try:
+                    await _bot.send_message(admin_id, txt, parse_mode="HTML")
+                except Exception:
+                    pass
+    return True, f"credited ⭐{stars} to user {uid}"
+
+
+@app.post("/webhooks/cashera")
+@app.post("/api/cashera/notify")   # сумісність зі старим шляхом колбека
+async def cashera_webhook(request: Request):
+    # 1) Автентифікація в ПОСТІЙНОМУ ЧАСІ (X-Secret НЕ логуємо)
+    key = request.headers.get("X-Api-Key", "")
+    secret = request.headers.get("X-Secret", "")
+    ok_key = bool(settings.CASHERA_API_KEY) and hmac.compare_digest(key, settings.CASHERA_API_KEY)
+    ok_secret = bool(settings.CASHERA_API_SECRET) and hmac.compare_digest(secret, settings.CASHERA_API_SECRET)
+    if not (ok_key and ok_secret):
+        log.warning("Cashera webhook: auth mismatch (key_ok=%s secret_ok=%s)", ok_key, ok_secret)
+        return Response(status_code=401)
+
+    try:
+        data = await request.json()
     except Exception:
-        raw = ""
-    hdrs = {k: v for k, v in request.headers.items() if k.lower() not in ("cookie",)}
-    log.info("CASHERA callback: method=%s qs=%s headers=%s body=%r",
-             request.method, str(request.url.query), hdrs, raw[:3000])
-    return Response(content="OK")
+        return Response(status_code=400)
+
+    tx = data.get("transaction") or {}
+    tx_uuid = str(tx.get("uuid") or "")
+    external_id = str(tx.get("external_id") or "")
+    status = str(tx.get("status") or "").lower()
+    amount = tx.get("amount")
+    currency = str(tx.get("currency") or "")
+    log.info("Cashera webhook: event=%s uuid=%s ext=%s status=%s amount=%s %s",
+             data.get("event"), tx_uuid, external_id, status, amount, currency)
+
+    if not external_id:
+        return Response(content="ok")
+
+    # 2) Звірка з збереженою спробою (сума/валюта/uuid)
+    try:
+        async with AsyncSessionLocal() as s:
+            row = await s.get(CasheraPayment, external_id)
+    except Exception as e:
+        log.warning("Cashera webhook lookup error ext=%s: %s", external_id, e)
+        return Response(status_code=500)   # транзієнтний збій → нехай повторять
+
+    if not row:
+        log.warning("Cashera webhook: unknown external_id=%s", external_id)
+        return Response(content="ok")
+    if amount is not None:
+        try:
+            if int(amount) != int(row.amount_minor):
+                log.warning("Cashera webhook amount mismatch ext=%s got=%s exp=%s", external_id, amount, row.amount_minor)
+                return Response(content="ok")
+        except (TypeError, ValueError):
+            return Response(content="ok")
+    if currency and currency.upper() != (row.currency or "RUB").upper():
+        log.warning("Cashera webhook currency mismatch ext=%s got=%s", external_id, currency)
+        return Response(content="ok")
+    if row.uuid and tx_uuid and row.uuid != tx_uuid:
+        log.warning("Cashera webhook uuid mismatch ext=%s", external_id)
+        return Response(content="ok")
+
+    # 3) Оплачено лише при status == 'paid' (ідемпотентно за row.credited)
+    if status == CASHERA_PAID:
+        ok, msg = await _cashera_credit(external_id, tx_uuid)
+        log.info("Cashera credit ext=%s → %s (%s)", external_id, ok, msg)
+        if not ok:
+            return Response(status_code=500)   # не вдалося зберегти → повтор доставки
+        return Response(content="ok")
+
+    # Інші статуси (pending/canceled/failed/expired/refunded/chargeback): фіксуємо,
+    # але НЕ чіпаємо вже зараховане й не рвемо зв'язок — можливий пізніший paid.
+    try:
+        async with AsyncSessionLocal() as s:
+            async with s.begin():
+                row = await s.get(CasheraPayment, external_id, with_for_update=True)
+                if row and not row.credited:
+                    row.status = status or row.status
+                    if tx_uuid and not row.uuid:
+                        row.uuid = tx_uuid
+    except Exception as e:
+        log.warning("Cashera webhook status update error ext=%s: %s", external_id, e)
+        return Response(status_code=500)
+    return Response(content="ok")
 
 
 # ─── Telegram Stars ───────────────────────────────────────────────────────────

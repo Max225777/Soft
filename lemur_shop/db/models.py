@@ -291,3 +291,21 @@ class AppSetting(Base):
     key: Mapped[str] = mapped_column(String(64), primary_key=True)
     value: Mapped[str | None] = mapped_column(Text, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+
+class CasheraPayment(Base):
+    """Спроба оплати через Cashera (СБП). Зберігаємо для звірки суми/валюти у
+    вебхуку та для ідемпотентного зарахування. amount_minor — у мінорних одиницях
+    (RUB*100). amount_usd — скільки зарахувати на баланс (у $)."""
+    __tablename__ = "cashera_payments"
+    external_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    uuid: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True, index=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    amount_minor: Mapped[int] = mapped_column(Integer, nullable=False)
+    currency: Mapped[str] = mapped_column(String(8), default="RUB")
+    amount_usd: Mapped[Decimal] = mapped_column(Numeric(12, 4), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), default="pending")
+    credited: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
