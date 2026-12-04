@@ -3357,18 +3357,20 @@ class CasheraCreateRequest(BaseModel):
 async def api_cashera_create(body: CasheraCreateRequest, user: User = Depends(get_current_user)):
     if not settings.CASHERA_API_KEY:
         raise HTTPException(status_code=503, detail="Cashera not configured")
-    # СБП — у рублях. Баланс зараховуємо в $ за курсом (як і інші методи).
-    amount_rub = round(body.amount_rub, 2)
-    if amount_rub < 10 or amount_rub > 100000:
+    # amount_rub = БАЗОВА сума, яку юзер хоче бачити на балансі (в ₽).
+    # Націнка провайдера додається ЗВЕРХУ: до оплати charge_rub = base*(1+fee%).
+    # На баланс зараховуємо еквівалент БАЗОВОЇ суми (в $ за актуальним курсом).
+    base_rub = round(body.amount_rub, 2)
+    if base_rub < 10 or base_rub > 100000:
         raise HTTPException(status_code=400, detail="Invalid amount")
-    amount_minor = int(round(amount_rub * 100))   # RUB → мінорні одиниці (копійки)
 
     rub_rate = await get_rate("RUB")
     if not rub_rate or float(rub_rate) <= 0:
         raise HTTPException(status_code=503, detail="rate_unavailable")
-    # Комісія провайдера утримується: на баланс йде (сума − %) у $.
     fee_pct = max(0.0, float(settings.CASHERA_FEE_PCT))
-    amount_usd = round((amount_rub / float(rub_rate)) * (1 - fee_pct / 100.0), 4)
+    charge_rub = round(base_rub * (1 + fee_pct / 100.0), 2)   # ПЛАТИТЬ (з націнкою)
+    amount_minor = int(round(charge_rub * 100))               # Cashera спише саме це
+    amount_usd = round(base_rub / float(rub_rate), 4)         # ЗАРАХУВАТИ базу (без націнки)
     if amount_usd <= 0:
         raise HTTPException(status_code=400, detail="Invalid amount")
 
@@ -3443,7 +3445,8 @@ async def api_cashera_create(body: CasheraCreateRequest, user: User = Depends(ge
     log.info("Cashera create: user=%s ext=%s uuid=%s amount=%s(minor) status=%s",
              user.id, external_id, tx_uuid, amount_minor, status)
     # payment_url використовуємо ЦІЛКОМ (домен може бути payform.cloud / індивідуальний)
-    return {"url": payment_url, "uuid": tx_uuid, "external_id": external_id, "amount_rub": amount_rub}
+    return {"url": payment_url, "uuid": tx_uuid, "external_id": external_id,
+            "amount_rub": base_rub, "charge_rub": charge_rub, "fee_pct": fee_pct}
 
 
 async def _cashera_query(ident: str, by_external: bool = False) -> dict | None:

@@ -57,6 +57,7 @@ export default function Balance({ me, lang, balanceDiff }: Props) {
   const [casheraLoading, setCasheraLoading] = useState(false)
   const [casheraError, setCasheraError] = useState<string | null>(null)
   const [casheraUrl, setCasheraUrl] = useState<string | null>(null)
+  const [casheraCharge, setCasheraCharge] = useState(0)   // ₽ до сплати (з націнкою) — з відповіді бекенду
   const [promoCode, setPromoCode] = useState('')
   const [promoLoading, setPromoLoading] = useState(false)
   const [promoResult, setPromoResult] = useState<{ ok: boolean; stars?: number; error?: string } | null>(null)
@@ -84,10 +85,14 @@ export default function Balance({ me, lang, balanceDiff }: Props) {
   const rubDisplay = Math.round(stars * 0.013 * (me.rate_rub || 0)).toLocaleString('ru-RU')
   const rrub = me.rate_rub || 0
   const usdRub = (usd: number) => Math.round(usd * rrub).toLocaleString('ru-RU')  // $ → ₽ (для показу)
-  // СБП (Cashera): скільки ⭐ прийде на баланс за X₽ з урахуванням комісії провайдера
+  // СБП (Cashera): націнка провайдера додається ЗВЕРХУ.
+  // rubToStars(X) — скільки ⭐ впаде на баланс за БАЗОВУ суму X₽ (за актуальним курсом, без націнки).
+  // chargeRub(X)  — скільки ₽ реально ПЛАТИТЬ користувач: X*(1+націнка%).
   const casheraFeePct = me.cashera_fee_pct ?? 0
   const rubToStars = (rub: number) =>
-    (rrub > 0 && rub > 0) ? Math.round((rub / rrub) * (1 - casheraFeePct / 100) / 0.013) : 0
+    (rrub > 0 && rub > 0) ? Math.round((rub / rrub) / 0.013) : 0
+  const chargeRub = (rub: number) =>
+    rub > 0 ? Math.round(rub * (1 + casheraFeePct / 100)) : 0
 
   const payLabel = lang === 'ru' ? 'Пополнить' : lang === 'ua' ? 'Поповнити' : 'Pay'
   const afterLabel = lang === 'ru' ? 'Баланс зачисляется автоматически' : lang === 'ua' ? 'Баланс зараховується автоматично' : 'Balance credited automatically'
@@ -182,9 +187,10 @@ export default function Balance({ me, lang, balanceDiff }: Props) {
     if (amount_rub < 10 || casheraLoading) return
     setCasheraLoading(true); setCasheraError(null); setCasheraUrl(null)
     try {
-      const { url } = await api.casheraCreate(amount_rub)
+      const { url, charge_rub } = await api.casheraCreate(amount_rub)
       // Прямая ссылка-кнопка (referrerPolicy=origin) — рендерим <a>, не openLink,
       // чтобы форма оплаты получила origin в Referer (требование Cashera).
+      setCasheraCharge(charge_rub)
       setCasheraUrl(url)
     } catch (e: any) {
       const m = e?.message ?? 'Error'
@@ -329,12 +335,18 @@ export default function Balance({ me, lang, balanceDiff }: Props) {
               style={{ ...inputStyle, marginBottom: casheraAmount >= 10 ? 6 : 10 }}
             />
             {casheraAmount >= 10 && rrub > 0 && (
-              <div style={{ fontSize: 13, color: '#FF6B6B', fontWeight: 600, marginBottom: 10, textAlign: 'center' }}>
-                {casheraAmount} ₽ → <b>⭐{rubToStars(casheraAmount)}</b> {lang === 'ru' ? 'на баланс' : lang === 'ua' ? 'на баланс' : 'to balance'}
+              <div style={{ fontSize: 13, color: '#FF6B6B', fontWeight: 600, marginBottom: 10, textAlign: 'center', lineHeight: 1.5 }}>
+                <div>
+                  {casheraAmount} ₽ → <b>⭐{rubToStars(casheraAmount)}</b> {lang === 'en' ? 'to balance' : 'на баланс'}
+                </div>
                 {casheraFeePct > 0 && (
-                  <span style={{ color: 'var(--muted)', fontWeight: 400 }}>
-                    {' '}({lang === 'en' ? 'fee' : 'комиссия'} {casheraFeePct}%)
-                  </span>
+                  <div style={{ color: '#fff' }}>
+                    {lang === 'en' ? 'to pay' : lang === 'ua' ? 'до сплати' : 'к оплате'}{' '}
+                    <b>{chargeRub(casheraAmount)} ₽</b>
+                    <span style={{ color: 'var(--muted)', fontWeight: 400 }}>
+                      {' '}({lang === 'en' ? 'markup' : lang === 'ua' ? 'націнка' : 'наценка'} {casheraFeePct}%)
+                    </span>
+                  </div>
                 )}
               </div>
             )}
@@ -349,7 +361,7 @@ export default function Balance({ me, lang, balanceDiff }: Props) {
                   className="btn btn-primary"
                   style={{ display: 'flex', background: 'linear-gradient(135deg, #e23744, #b3122a)', textDecoration: 'none' }}
                 >
-                  {lang === 'ru' ? `Оплатить ${casheraAmount} ₽` : lang === 'ua' ? `Сплатити ${casheraAmount} ₽` : `Pay ${casheraAmount} ₽`} →
+                  {lang === 'ru' ? `Оплатить ${casheraCharge} ₽` : lang === 'ua' ? `Сплатити ${casheraCharge} ₽` : `Pay ${casheraCharge} ₽`} →
                 </a>
                 <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 8, textAlign: 'center' }}>{afterLabel}</div>
               </>
@@ -358,7 +370,7 @@ export default function Balance({ me, lang, balanceDiff }: Props) {
                 onClick={() => payCashera(casheraAmount)}
                 style={{ background: 'linear-gradient(135deg, #e23744, #b3122a)' }}>
                 {casheraLoading ? '⏳...' : casheraAmount >= 10
-                  ? (lang === 'ru' ? `Создать счёт на ${casheraAmount} ₽` : lang === 'ua' ? `Створити рахунок на ${casheraAmount} ₽` : `Create invoice for ${casheraAmount} ₽`)
+                  ? (lang === 'ru' ? `Оплатить ${chargeRub(casheraAmount)} ₽` : lang === 'ua' ? `Сплатити ${chargeRub(casheraAmount)} ₽` : `Pay ${chargeRub(casheraAmount)} ₽`)
                   : (lang === 'ru' ? 'Выберите сумму' : lang === 'ua' ? 'Оберіть суму' : 'Choose amount')}
               </button>
             )}
