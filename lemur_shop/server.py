@@ -38,7 +38,7 @@ from lemur_shop.services.lolz_shop import (
     check_stock, save_category_override, load_overrides, get_overrides,
     is_category_disabled, set_category_enabled,
 )
-from lemur_shop.utils.currency import get_rate
+from lemur_shop.utils.currency import get_rate, get_rate_live
 
 log = logging.getLogger(__name__)
 STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
@@ -1170,10 +1170,11 @@ async def api_exchange(body: ExchangeRequest, user: User = Depends(get_current_u
     amount_rub = Decimal(str(round(body.amount_rub, 2)))
     if amount_rub <= 0:
         raise HTTPException(status_code=400, detail="Invalid amount")
-    rub_rate = await get_rate("RUB")
+    rub_rate = await get_rate_live("RUB")
     if not rub_rate or float(rub_rate) <= 0:
         raise HTTPException(status_code=503, detail="rate_unavailable")
-    stars = int(round((float(amount_rub) / float(rub_rate)) / settings.STAR_DISPLAY_USD))
+    # округлення ВНИЗ — обмін не може дати «зайву» зірку
+    stars = int((float(amount_rub) / float(rub_rate)) / settings.STAR_DISPLAY_USD + 1e-9)
     if stars <= 0:
         raise HTTPException(status_code=400, detail="amount_too_small")
     usd = Decimal(str(round(float(amount_rub) / float(rub_rate), 4)))
@@ -1228,7 +1229,7 @@ async def api_buy(body: BuyRequest, user: User = Depends(get_current_user)):
     pay_with = (body.pay_with or "stars").lower()
     price_rub = Decimal("0")
     if pay_with == "rub":
-        rub_rate = await get_rate("RUB")
+        rub_rate = await get_rate_live("RUB")
         if not rub_rate or float(rub_rate) <= 0:
             raise HTTPException(status_code=503, detail="rate_unavailable")
         price_rub = Decimal(max(1, round(shop_price_stars * settings.STAR_DISPLAY_USD * float(rub_rate))))
@@ -2014,8 +2015,7 @@ PAID_TOPUP_METHODS = ("stars", "cryptobot", "heleket", "sbp")
 # ─── Рублёвий баланс: усі поповнення, КРІМ Telegram Stars, ідуть у ₽ ─────────────
 async def _rub_rate_or_none() -> float | None:
     try:
-        r = await get_rate("RUB")
-        return float(r) if r and float(r) > 0 else None
+        return await get_rate_live("RUB")
     except Exception:
         return None
 
@@ -3309,7 +3309,9 @@ async def api_platega_create(body: PlategaCreateRequest, user: User = Depends(ge
     if amount_usd < 0.1 or amount_usd > 1000:
         raise HTTPException(status_code=400, detail="Invalid amount")
 
-    rub_rate = await get_rate("RUB")
+    rub_rate = await get_rate_live("RUB")
+    if not rub_rate:
+        raise HTTPException(status_code=503, detail="rate_unavailable")
     amount_rub = int(round(amount_usd * float(rub_rate)))
     if amount_rub < 1:
         raise HTTPException(status_code=400, detail="Invalid amount")
@@ -3491,7 +3493,7 @@ async def api_cashera_create(body: CasheraCreateRequest, user: User = Depends(ge
     if base_rub < 10 or base_rub > 100000:
         raise HTTPException(status_code=400, detail="Invalid amount")
 
-    rub_rate = await get_rate("RUB")
+    rub_rate = await get_rate_live("RUB")
     if not rub_rate or float(rub_rate) <= 0:
         raise HTTPException(status_code=503, detail="rate_unavailable")
     fee_pct = max(0.0, float(settings.CASHERA_FEE_PCT))

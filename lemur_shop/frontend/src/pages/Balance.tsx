@@ -121,7 +121,7 @@ export default function Balance({ me, lang, balanceDiff, onRefresh }: Props) {
   // chargeRub(X)  — скільки ₽ реально ПЛАТИТЬ користувач: X*(1+націнка%).
   const casheraFeePct = me.cashera_fee_pct ?? 0
   const rubToStars = (rub: number) =>
-    (rrub > 0 && rub > 0) ? Math.round((rub / rrub) / 0.013) : 0
+    (rrub > 0 && rub > 0) ? Math.floor((rub / rrub) / 0.013 + 1e-9) : 0
   const chargeRub = (rub: number) =>
     rub > 0 ? Math.round(rub * (1 + casheraFeePct / 100)) : 0
 

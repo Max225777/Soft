@@ -33,19 +33,44 @@ async def _fetch_rub() -> float:
 _FETCHERS = {"UAH": _fetch_uah, "RUB": _fetch_rub}
 
 
-async def get_rate(currency: str) -> float:
-    code = currency.upper()
+# Останній УСПІШНО отриманий курс (реальний, не захардкоджений фолбек).
+_last_good: dict[str, tuple[float, float]] = {}   # code -> (rate, fetched_at)
+_FAIL_TTL = 60          # після збою пробуємо знову через хвилину, а не через 10
+_STALE_MAX = 2 * 86400  # реальний курс не старший 2 діб ще придатний для грошей
+
+
+async def _refresh(code: str) -> None:
     cached = _cache.get(code)
     if cached and time.time() < cached[1]:
-        return cached[0]
-
+        return
     try:
-        rate = await _FETCHERS[code]()
+        rate = float(await _FETCHERS[code]())
+        if rate <= 0:
+            raise ValueError("bad rate")
+        _last_good[code] = (rate, time.time())
+        _cache[code] = (rate, time.time() + _TTL)
     except Exception:
-        rate = _FALLBACK.get(code, 1.0)
+        lg = _last_good.get(code)
+        # збій: тримаємо останній реальний курс, інакше — фолбек ТІЛЬКИ для показу
+        _cache[code] = ((lg[0] if lg else _FALLBACK.get(code, 1.0)), time.time() + _FAIL_TTL)
 
-    _cache[code] = (rate, time.time() + _TTL)
-    return rate
+
+async def get_rate(currency: str) -> float:
+    """Курс для ПОКАЗУ (ніколи не падає: при збої — останній реальний або фолбек)."""
+    code = currency.upper()
+    await _refresh(code)
+    return _cache[code][0]
+
+
+async def get_rate_live(currency: str) -> float | None:
+    """Курс для ГРОШОВИХ операцій: лише реальний курс з джерела (ЦБ РФ),
+    не старший 2 діб. Якщо реального курсу немає — None (операцію відхиляємо)."""
+    code = currency.upper()
+    await _refresh(code)
+    lg = _last_good.get(code)
+    if lg and time.time() - lg[1] <= _STALE_MAX:
+        return lg[0]
+    return None
 
 
 CURRENCY_META = {"ua": ("UAH", "₴"), "ru": ("RUB", "₽")}
