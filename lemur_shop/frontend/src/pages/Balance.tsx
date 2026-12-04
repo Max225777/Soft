@@ -84,6 +84,10 @@ export default function Balance({ me, lang, balanceDiff }: Props) {
   const rubDisplay = Math.round(stars * 0.013 * (me.rate_rub || 0)).toLocaleString('ru-RU')
   const rrub = me.rate_rub || 0
   const usdRub = (usd: number) => Math.round(usd * rrub).toLocaleString('ru-RU')  // $ → ₽ (для показу)
+  // СБП (Cashera): скільки ⭐ прийде на баланс за X₽ з урахуванням комісії провайдера
+  const casheraFeePct = me.cashera_fee_pct ?? 0
+  const rubToStars = (rub: number) =>
+    (rrub > 0 && rub > 0) ? Math.round((rub / rrub) * (1 - casheraFeePct / 100) / 0.013) : 0
 
   const payLabel = lang === 'ru' ? 'Пополнить' : lang === 'ua' ? 'Поповнити' : 'Pay'
   const afterLabel = lang === 'ru' ? 'Баланс зачисляется автоматически' : lang === 'ua' ? 'Баланс зараховується автоматично' : 'Balance credited automatically'
@@ -322,8 +326,18 @@ export default function Balance({ me, lang, balanceDiff }: Props) {
               placeholder={lang === 'ua' ? 'Сума від 10 ₽' : lang === 'ru' ? 'Сумма от 10 ₽' : 'Amount from 10 ₽'}
               value={customRub}
               onChange={e => { setCustomRub(e.target.value); setCasheraAmount(parseFloat(e.target.value) || 0); setCasheraUrl(null) }}
-              style={{ ...inputStyle, marginBottom: 10 }}
+              style={{ ...inputStyle, marginBottom: casheraAmount >= 10 ? 6 : 10 }}
             />
+            {casheraAmount >= 10 && rrub > 0 && (
+              <div style={{ fontSize: 13, color: '#FF6B6B', fontWeight: 600, marginBottom: 10, textAlign: 'center' }}>
+                {casheraAmount} ₽ → <b>⭐{rubToStars(casheraAmount)}</b> {lang === 'ru' ? 'на баланс' : lang === 'ua' ? 'на баланс' : 'to balance'}
+                {casheraFeePct > 0 && (
+                  <span style={{ color: 'var(--muted)', fontWeight: 400 }}>
+                    {' '}({lang === 'en' ? 'fee' : 'комиссия'} {casheraFeePct}%)
+                  </span>
+                )}
+              </div>
+            )}
             {casheraError && <div style={{ marginBottom: 8, fontSize: 13, color: 'var(--red)' }}>{casheraError}</div>}
             {casheraUrl ? (
               <>

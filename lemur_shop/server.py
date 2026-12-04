@@ -1127,6 +1127,7 @@ async def api_me(user: User = Depends(get_current_user)):
         "is_partner":    bool(user.is_partner),
         "preview_mode":  settings.PREVIEW_MODE,
         "bot_username":  _BOT_USERNAME or "",
+        "cashera_fee_pct": settings.CASHERA_FEE_PCT,
     }
 
 
@@ -3365,7 +3366,9 @@ async def api_cashera_create(body: CasheraCreateRequest, user: User = Depends(ge
     rub_rate = await get_rate("RUB")
     if not rub_rate or float(rub_rate) <= 0:
         raise HTTPException(status_code=503, detail="rate_unavailable")
-    amount_usd = round(amount_rub / float(rub_rate), 4)
+    # Комісія провайдера утримується: на баланс йде (сума − %) у $.
+    fee_pct = max(0.0, float(settings.CASHERA_FEE_PCT))
+    amount_usd = round((amount_rub / float(rub_rate)) * (1 - fee_pct / 100.0), 4)
     if amount_usd <= 0:
         raise HTTPException(status_code=400, detail="Invalid amount")
 

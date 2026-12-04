@@ -56,6 +56,9 @@ class Settings(BaseSettings):
     CASHERA_API_SECRET: str = ""
     CASHERA_API_BASE: str = "https://api.cashera.cash/api/v1"
     CASHERA_SBP_METHOD: str = "sbp"
+    # Наценка/комісія провайдера СБП у % — утримується з поповнення: користувач
+    # платить X₽, на баланс зараховується (X − %)₽ у зірках. 0 = без комісії.
+    CASHERA_FEE_PCT: float = 0.0
 
     SMMWAY_API_KEY: str = ""
     PREVIEW_MODE: bool = False

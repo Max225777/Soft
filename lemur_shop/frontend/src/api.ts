@@ -284,6 +284,7 @@ export interface Me {
   orders_count: number; is_admin: boolean; preview_mode: boolean
   is_partner?: boolean
   bot_username: string
+  cashera_fee_pct?: number
 }
 
 export interface PartnerLinkRow { id: number; title: string; code: string; url: string; invited: number; earned_usd: number }
