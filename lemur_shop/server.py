@@ -3333,6 +3333,22 @@ async def platega_notify(request: Request):
     return Response(content="ok")
 
 
+# ─── Cashera (СБП) ──────────────────────────────────────────────────────────────
+# Поки що — лог-стаб колбека: логуємо СИРИЙ формат (заголовки + тіло), щоб побачити
+# точну структуру та підпис з реального тестового платежу. Після цього додамо
+# авторитетну перевірку підпису + ідемпотентне зарахування (як у Stars/крипти).
+@app.api_route("/api/cashera/notify", methods=["POST", "GET"])
+async def cashera_notify(request: Request):
+    try:
+        raw = (await request.body()).decode("utf-8", "replace")
+    except Exception:
+        raw = ""
+    hdrs = {k: v for k, v in request.headers.items() if k.lower() not in ("cookie",)}
+    log.info("CASHERA callback: method=%s qs=%s headers=%s body=%r",
+             request.method, str(request.url.query), hdrs, raw[:3000])
+    return Response(content="OK")
+
+
 # ─── Telegram Stars ───────────────────────────────────────────────────────────
 
 # user_id → (created_at_ts, invoice_url, stars)
