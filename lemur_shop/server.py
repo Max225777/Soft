@@ -1093,6 +1093,7 @@ async def health():
 
 class BuyRequest(BaseModel):
     category: str
+    pay_with: str = "stars"   # 'stars' | 'rub' — з якого балансу списувати
 
 class SetLangRequest(BaseModel):
     lang: str
@@ -1111,6 +1112,7 @@ async def api_me(user: User = Depends(get_current_user)):
     lang = user.lang
     stars = user.balance_stars
     usd_display = round(stars * settings.STAR_DISPLAY_USD, 2)
+    rub_bal = float(user.balance_rub or 0)          # реальний рублёвий баланс
     return {
         "id":            user.id,
         "name":          user.full_name or user.username or str(user.id),
@@ -1119,7 +1121,10 @@ async def api_me(user: User = Depends(get_current_user)):
         "balance_stars": stars,
         "balance_usd":   usd_display,
         "balance_uah":   round(usd_display * uah, 0),
-        "balance_rub":   round(usd_display * rub, 0),
+        # balance_rub — ОКРЕМИЙ рублёвий баланс (не перерахунок зірок!).
+        "balance_rub":   round(rub_bal, 2),
+        # Ціна в рублях за 1⭐ (для показу «⭐ (₽)» на клієнті поруч із зірками).
+        "rub_per_star":  round(settings.STAR_DISPLAY_USD * float(rub), 4) if rub else 0,
         "rate_uah":      uah,
         "rate_rub":      rub,
         "orders_count":  orders_count,
@@ -1141,6 +1146,40 @@ async def api_set_lang(body: SetLangRequest, user: User = Depends(get_current_us
             if u:
                 u.lang = body.lang
     return {"ok": True}
+
+
+class ExchangeRequest(BaseModel):
+    amount_rub: float
+
+
+@app.post("/api/exchange")
+async def api_exchange(body: ExchangeRequest, user: User = Depends(get_current_user)):
+    """Обмін РУБЛЬОВОГО балансу на ЗІРКИ (тільки в один бік: ₽→⭐, назад не можна).
+    amount_rub — скільки ₽ списати; нараховуємо еквівалент у ⭐ за актуальним курсом."""
+    amount_rub = Decimal(str(round(body.amount_rub, 2)))
+    if amount_rub <= 0:
+        raise HTTPException(status_code=400, detail="Invalid amount")
+    rub_rate = await get_rate("RUB")
+    if not rub_rate or float(rub_rate) <= 0:
+        raise HTTPException(status_code=503, detail="rate_unavailable")
+    stars = int(round((float(amount_rub) / float(rub_rate)) / settings.STAR_DISPLAY_USD))
+    if stars <= 0:
+        raise HTTPException(status_code=400, detail="amount_too_small")
+    usd = Decimal(str(round(float(amount_rub) / float(rub_rate), 4)))
+    async with AsyncSessionLocal() as s:
+        async with s.begin():
+            u = await s.get(User, user.id, with_for_update=True)
+            if (u.balance_rub or Decimal("0")) < amount_rub:
+                raise HTTPException(status_code=402, detail="insufficient_balance")
+            u.balance_rub = (u.balance_rub or Decimal("0")) - amount_rub
+            u.balance_stars = u.balance_stars + stars
+            u.balance_usd = u.balance_usd + usd
+            new_rub = u.balance_rub
+            new_stars = u.balance_stars
+    log.info("EXCHANGE: user=%s ₽%g→⭐%s rub_bal=%g stars_bal=%s",
+             user.id, float(amount_rub), stars, float(new_rub), new_stars)
+    return {"ok": True, "spent_rub": float(amount_rub), "stars": stars,
+            "balance_rub": round(float(new_rub), 2), "balance_stars": new_stars}
 
 
 
@@ -1174,8 +1213,19 @@ async def api_buy(body: BuyRequest, user: User = Depends(get_current_user)):
     # price_usd завжди = реальна зірочна оплата, а не прайсова ціна
     shop_price_usd = Decimal(str(round(shop_price_stars * settings.STAR_DISPLAY_USD, 4)))
 
-    if user.balance_stars < shop_price_stars:
-        raise HTTPException(status_code=402, detail="insufficient_balance")
+    # Оплата: зірки (за замовчуванням) або рублёвий баланс (за актуальним курсом).
+    pay_with = (body.pay_with or "stars").lower()
+    price_rub = Decimal("0")
+    if pay_with == "rub":
+        rub_rate = await get_rate("RUB")
+        if not rub_rate or float(rub_rate) <= 0:
+            raise HTTPException(status_code=503, detail="rate_unavailable")
+        price_rub = Decimal(max(1, round(shop_price_stars * settings.STAR_DISPLAY_USD * float(rub_rate))))
+        if (user.balance_rub or Decimal("0")) < price_rub:
+            raise HTTPException(status_code=402, detail="insufficient_balance")
+    else:
+        if user.balance_stars < shop_price_stars:
+            raise HTTPException(status_code=402, detail="insufficient_balance")
 
     # Захист від подвійного натискання: блокуємо повторне замовлення тієї ж категорії протягом 30 сек
     async with AsyncSessionLocal() as s:
@@ -1223,11 +1273,19 @@ async def api_buy(body: BuyRequest, user: User = Depends(get_current_user)):
     async with AsyncSessionLocal() as s:
         async with s.begin():
             u = await s.get(User, user.id, with_for_update=True)
-            if u.balance_stars < shop_price_stars:
-                raise HTTPException(status_code=402, detail="insufficient_balance")
-            bal_before = u.balance_stars
-            u.balance_stars = u.balance_stars - shop_price_stars
-            u.balance_usd   = max(Decimal(0), u.balance_usd - shop_price_usd)
+            if pay_with == "rub":
+                if (u.balance_rub or Decimal("0")) < price_rub:
+                    raise HTTPException(status_code=402, detail="insufficient_balance")
+                bal_before = f"₽{float(u.balance_rub or 0):g}"
+                u.balance_rub = (u.balance_rub or Decimal("0")) - price_rub
+                bal_after = f"₽{float(u.balance_rub):g}"
+            else:
+                if u.balance_stars < shop_price_stars:
+                    raise HTTPException(status_code=402, detail="insufficient_balance")
+                bal_before = f"⭐{u.balance_stars}"
+                u.balance_stars = u.balance_stars - shop_price_stars
+                u.balance_usd   = max(Decimal(0), u.balance_usd - shop_price_usd)
+                bal_after = f"⭐{u.balance_stars}"
             order = Order(
                 user_id=user.id,
                 product_id=0,
@@ -1243,8 +1301,8 @@ async def api_buy(body: BuyRequest, user: User = Depends(get_current_user)):
             await s.flush()
             order_id = order.id
             created_at = order.created_at
-            log.info("BUY: user=%s category=%s item=#%s price=⭐%s balance %s→%s",
-                     user.id, body.category, lolz_item_id, shop_price_stars, bal_before, u.balance_stars)
+            log.info("BUY: user=%s category=%s item=#%s price=⭐%s pay=%s balance %s→%s",
+                     user.id, body.category, lolz_item_id, shop_price_stars, pay_with, bal_before, bal_after)
 
     # Партнёр (пріоритет) або звичайний 25⭐ реф-бонус
     partner_cut, ref_bonus_stars = await credit_partner_or_referral(user, order_id, shop_price_usd, lolz_cost, body.category)
@@ -1280,11 +1338,14 @@ async def api_buy(body: BuyRequest, user: User = Depends(get_current_user)):
             )
         if deduction_line:
             deduction_line += f"💰 Чистий (після виплат): <b>${float(net_after):.2f}</b>\n"
+        pay_line = (f"💫 Ціна: <b>⭐{shop_price_stars}</b> (~${stars_usd_val:.2f})\n"
+                    if pay_with != "rub" else
+                    f"💫 Ціна: <b>{float(price_rub):g} ₽</b> (⭐{shop_price_stars}, оплата з рублёвого балансу)\n")
         txt = (
             f"🛒 <b>Нова покупка!</b>\n\n"
             f"👤 {uname} (<code>{user.id}</code>)\n"
             f"📦 {flag} {title}\n"
-            f"💫 Ціна: <b>⭐{shop_price_stars}</b> (~${stars_usd_val:.2f})\n"
+            f"{pay_line}"
             f"💸 Витрати: ${float(lolz_cost):.2f}\n"
             f"💰 Прибуток: <b>${float(profit):.2f}</b>\n"
             f"{deduction_line}\n"
@@ -3440,7 +3501,9 @@ async def api_cashera_create(body: CasheraCreateRequest, user: User = Depends(ge
                 s.add(CasheraPayment(
                     external_id=external_id, uuid=(tx_uuid or None), user_id=user.id,
                     amount_minor=amount_minor, currency="RUB",
-                    amount_usd=Decimal(str(amount_usd)), status=status,
+                    amount_usd=Decimal(str(amount_usd)),
+                    credit_rub=Decimal(str(base_rub)),   # ₽ на баланс (без націнки)
+                    status=status,
                 ))
     log.info("Cashera create: user=%s ext=%s uuid=%s amount=%s(minor) status=%s",
              user.id, external_id, tx_uuid, amount_minor, status)
@@ -3468,10 +3531,11 @@ async def _cashera_query(ident: str, by_external: bool = False) -> dict | None:
 
 async def _cashera_credit(external_id: str, tx_uuid: str) -> tuple[bool, str]:
     """Ідемпотентне зарахування СБП-поповнення за записом CasheraPayment.
+    СБП поповнює РУБЛЬОВИЙ баланс (base без націнки провайдера).
     Захист від подвійного: прапорець row.credited (під FOR UPDATE) + unique charge_id."""
     uid = None
-    stars = 0
-    new_balance = 0
+    credit_rub = Decimal("0")
+    new_rub = Decimal("0")
     uname = None
     credited_now = False
     try:
@@ -3486,31 +3550,38 @@ async def _cashera_credit(external_id: str, tx_uuid: str) -> tuple[bool, str]:
                 user = await s.get(User, row.user_id, with_for_update=True)
                 if not user:
                     return False, f"user {row.user_id} not found"
+                credit_rub = Decimal(str(row.credit_rub or 0))
+                if credit_rub <= 0:
+                    # Фолбек для старих записів без credit_rub: відновлюємо базу
+                    # з суми з націнкою (amount_minor) за поточним %.
+                    fee = Decimal(str(max(0.0, float(settings.CASHERA_FEE_PCT))))
+                    credit_rub = (Decimal(row.amount_minor) / Decimal(100)
+                                  / (Decimal(1) + fee / Decimal(100))).quantize(Decimal("0.01"))
                 amount_usd = Decimal(str(row.amount_usd))
-                stars = round(float(amount_usd) / settings.STAR_DISPLAY_USD)
-                user.balance_stars = user.balance_stars + stars
-                user.balance_usd = user.balance_usd + amount_usd
+                user.balance_rub = (user.balance_rub or Decimal("0")) + credit_rub
                 s.add(TopUp(
-                    user_id=row.user_id, amount_usd=amount_usd, amount_stars=stars,
+                    user_id=row.user_id, amount_usd=amount_usd, amount_stars=0,
                     admin_id=-1, method="sbp", charge_id=f"cashera:{tx_uuid or external_id}",
                 ))
                 row.credited = True
                 row.status = "paid"
                 row.paid_at = datetime.utcnow()
-                new_balance = user.balance_stars
+                new_rub = user.balance_rub
                 uname = user.username
                 credited_now = True
     except IntegrityError:
         log.warning("Cashera DUPLICATE charge ext=%s uuid=%s — skip", external_id, tx_uuid)
         return True, "duplicate charge_id"
 
+    rub_s = "%g" % float(credit_rub)
+    newrub_s = "%g" % float(new_rub)
     if credited_now and _bot:
         try:
             await _bot.send_message(
                 uid,
                 f"✅ Баланс пополнен через СБП!\n\n"
-                f"⭐ +{stars}\n"
-                f"💫 Новый баланс: <b>⭐{new_balance}</b>",
+                f"₽ +{rub_s}\n"
+                f"💰 Новый рублёвый баланс: <b>{newrub_s} ₽</b>",
                 parse_mode="HTML",
             )
         except Exception:
@@ -3520,15 +3591,15 @@ async def _cashera_credit(external_id: str, tx_uuid: str) -> tuple[bool, str]:
             txt = (
                 f"🏦 <b>Пополнение через СБП (Cashera)!</b>\n\n"
                 f"👤 {who} (<code>{uid}</code>)\n"
-                f"⭐ Зачислено: <b>+{stars}</b>\n"
-                f"💫 Баланс: <b>⭐{new_balance}</b>"
+                f"₽ Зачислено: <b>+{rub_s}</b>\n"
+                f"💰 Рублёвый баланс: <b>{newrub_s} ₽</b>"
             )
             for admin_id in settings.ADMIN_IDS:
                 try:
                     await _bot.send_message(admin_id, txt, parse_mode="HTML")
                 except Exception:
                     pass
-    return True, f"credited ⭐{stars} to user {uid}"
+    return True, f"credited ₽{rub_s} to user {uid}"
 
 
 @app.post("/webhooks/cashera")

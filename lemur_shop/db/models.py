@@ -24,6 +24,9 @@ class User(Base):
     lang: Mapped[str] = mapped_column(String(4), default="ru")
     balance_usd: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0"))
     balance_stars: Mapped[int] = mapped_column(Integer, default=0)
+    # Окремий РУБЛЬОВИЙ баланс (поповнюється через СБП). Можна витрачати на
+    # купівлю акаунтів або обміняти на зірки (в один бік: ₽→⭐, назад не можна).
+    balance_rub: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0"))
     referral_code: Mapped[str] = mapped_column(String(16), unique=True, nullable=False)
     referred_by_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
@@ -304,6 +307,8 @@ class CasheraPayment(Base):
     amount_minor: Mapped[int] = mapped_column(Integer, nullable=False)
     currency: Mapped[str] = mapped_column(String(8), default="RUB")
     amount_usd: Mapped[Decimal] = mapped_column(Numeric(12, 4), nullable=False)
+    # Скільки ₽ зарахувати на рублёвий баланс (БАЗА без націнки провайдера).
+    credit_rub: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0"))
     status: Mapped[str] = mapped_column(String(24), default="pending")
     credited: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)

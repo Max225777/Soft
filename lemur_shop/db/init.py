@@ -107,6 +107,10 @@ _MIGRATIONS = [
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS api_key VARCHAR(48)",
     "CREATE UNIQUE INDEX IF NOT EXISTS uq_users_api_key ON users (api_key) WHERE api_key IS NOT NULL",
     "ALTER TABLE orders ADD COLUMN IF NOT EXISTS via_api BOOLEAN DEFAULT FALSE",
+    # Окремий рублёвий баланс (поповнення через СБП / Cashera)
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS balance_rub NUMERIC(12,2) DEFAULT 0",
+    # Скільки ₽ зараховувати на рублёвий баланс за оплату Cashera (база без націнки)
+    "ALTER TABLE cashera_payments ADD COLUMN IF NOT EXISTS credit_rub NUMERIC(12,2) DEFAULT 0",
 ]
 
 

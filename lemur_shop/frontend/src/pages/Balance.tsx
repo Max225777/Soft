@@ -1,10 +1,10 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { api, type Me } from '../api'
 import { getT, type Lang } from '../i18n'
 import LegalFooter from '../components/LegalFooter'
 import BioPromoButton from '../components/BioPromoButton'
 
-interface Props { me: Me | null; lang: Lang; balanceDiff?: number | null }
+interface Props { me: Me | null; lang: Lang; balanceDiff?: number | null; onRefresh?: () => void }
 
 const PRESETS_RUB = [25, 50, 100, 250, 500, 1000]  // СБП — круглі суми в рублях
 const PRESETS_USD = [1, 2, 3, 5, 10]               // крипта — круглі долари (≤ ~1000₽)
@@ -49,7 +49,7 @@ function ExpandPanel({ children }: { children: React.ReactNode }) {
   )
 }
 
-export default function Balance({ me, lang, balanceDiff }: Props) {
+export default function Balance({ me, lang, balanceDiff, onRefresh }: Props) {
   const T = getT(lang)
   const [open, setOpen] = useState<'crypto' | 'heleket' | 'platega' | 'cashera' | 'stars' | null>(null)
   const [casheraAmount, setCasheraAmount] = useState(0)   // ₽
@@ -58,6 +58,14 @@ export default function Balance({ me, lang, balanceDiff }: Props) {
   const [casheraError, setCasheraError] = useState<string | null>(null)
   const [casheraUrl, setCasheraUrl] = useState<string | null>(null)
   const [casheraCharge, setCasheraCharge] = useState(0)   // ₽ до сплати (з націнкою) — з відповіді бекенду
+  // Обмін ₽ → ⭐ (тільки в один бік)
+  const [exAmount, setExAmount] = useState('')
+  const [exLoading, setExLoading] = useState(false)
+  const [exMsg, setExMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [rubOverride, setRubOverride] = useState<number | null>(null)
+  const [starsOverride, setStarsOverride] = useState<number | null>(null)
+  // Свіжий me з сервера — скидаємо локальні значення після обміну
+  useEffect(() => { setRubOverride(null); setStarsOverride(null) }, [me?.balance_rub, me?.balance_stars])
   const [promoCode, setPromoCode] = useState('')
   const [promoLoading, setPromoLoading] = useState(false)
   const [promoResult, setPromoResult] = useState<{ ok: boolean; stars?: number; error?: string } | null>(null)
@@ -81,8 +89,7 @@ export default function Balance({ me, lang, balanceDiff }: Props) {
 
   if (!me) return <div className="page"><p className="muted">{T.loading}</p></div>
 
-  const stars = me.balance_stars
-  const rubDisplay = Math.round(stars * 0.013 * (me.rate_rub || 0)).toLocaleString('ru-RU')
+  const stars = starsOverride ?? me.balance_stars
   const rrub = me.rate_rub || 0
   const usdRub = (usd: number) => Math.round(usd * rrub).toLocaleString('ru-RU')  // $ → ₽ (для показу)
   // СБП (Cashera): націнка провайдера додається ЗВЕРХУ.
@@ -93,6 +100,31 @@ export default function Balance({ me, lang, balanceDiff }: Props) {
     (rrub > 0 && rub > 0) ? Math.round((rub / rrub) / 0.013) : 0
   const chargeRub = (rub: number) =>
     rub > 0 ? Math.round(rub * (1 + casheraFeePct / 100)) : 0
+
+  // Рублёвий баланс + обмін
+  const rubBal = rubOverride ?? (me.balance_rub ?? 0)
+  const fmtR = (n: number) => (Math.floor(n * 100) / 100).toLocaleString('ru-RU')
+  const exRub = Math.max(0, parseFloat(exAmount) || 0)
+  const exStars = rubToStars(exRub)
+  const canExchange = !exLoading && exRub > 0 && exRub <= rubBal && exStars > 0
+  async function doExchange() {
+    if (!canExchange) return
+    setExLoading(true); setExMsg(null)
+    try {
+      const r = await api.exchange(exRub)
+      setRubOverride(r.balance_rub); setStarsOverride(r.balance_stars)
+      setExAmount('')
+      setExMsg({ ok: true, text: (lang === 'en' ? 'Done: ' : 'Готово: ') + `−${fmtR(r.spent_rub)} ₽ → +⭐${r.stars}` })
+      onRefresh?.()
+    } catch (e: any) {
+      const m = e?.message ?? ''
+      setExMsg({ ok: false, text:
+        m === 'insufficient_balance' ? (lang === 'en' ? 'Not enough rubles' : lang === 'ua' ? 'Недостатньо рублів' : 'Недостаточно рублей')
+        : m.includes('rate') ? (lang === 'en' ? 'Rate unavailable, try later' : 'Курс недоступен, попробуйте позже')
+        : m === 'amount_too_small' ? (lang === 'en' ? 'Amount too small' : 'Слишком маленькая сумма')
+        : (lang === 'en' ? 'Exchange error' : 'Ошибка обмена') })
+    } finally { setExLoading(false) }
+  }
 
   const payLabel = lang === 'ru' ? 'Пополнить' : lang === 'ua' ? 'Поповнити' : 'Pay'
   const afterLabel = lang === 'ru' ? 'Баланс зачисляется автоматически' : lang === 'ua' ? 'Баланс зараховується автоматично' : 'Balance credited automatically'
@@ -259,34 +291,68 @@ export default function Balance({ me, lang, balanceDiff }: Props) {
 
       <h1 style={{ marginBottom: 16 }}>{T.balance}</h1>
 
-      {/* Balance hero — Stars primary */}
+      {/* Два баланси: зірки + рублі */}
       <div style={{
-        background: 'radial-gradient(130% 100% at 15% 0%, rgba(46,124,246,.14) 0%, transparent 55%), var(--card)',
-        border: '1px solid rgba(46,124,246,.25)',
-        borderRadius: 20, padding: '20px 18px', marginBottom: 14,
+        background: 'radial-gradient(130% 100% at 15% 0%, rgba(226,55,68,.16) 0%, transparent 55%), var(--card)',
+        border: '1px solid rgba(226,55,68,.3)',
+        borderRadius: 20, padding: '18px 16px', marginBottom: 14,
         position: 'relative', overflow: 'hidden',
       }}>
-        <div style={{
-          position: 'absolute', top: -40, right: -40, width: 180, height: 180, borderRadius: '50%',
-          background: 'radial-gradient(circle, rgba(46,124,246,.12) 0%, transparent 70%)', pointerEvents: 'none',
-        }} />
-        <div style={{ fontSize: 11, color: 'var(--muted)', letterSpacing: 1, marginBottom: 6 }}>
-          {T.balance.toUpperCase()}
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div className="balance-glow" style={{ color: 'var(--orange)', lineHeight: 1, position: 'relative', display: 'inline-block' }}>
-            <span style={{ fontWeight: 800, fontSize: 40 }}>{rubDisplay} ₽</span>
-            <span style={{ fontWeight: 400, fontSize: 15, marginLeft: 10, color: 'var(--muted)' }}>(⭐{stars})</span>
-            {balanceDiff && (
-              <span style={{
-                position: 'absolute', top: -8, right: -48,
-                color: '#4cff8f', fontWeight: 800, fontSize: 18,
-                animation: 'balance-plus 2.5s ease forwards',
-                pointerEvents: 'none', whiteSpace: 'nowrap',
-              }}>+{balanceDiff}⭐</span>
-            )}
-          </div>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+          <div style={{ fontSize: 11, color: 'var(--muted)', letterSpacing: 1 }}>{T.balance.toUpperCase()}</div>
           <BioPromoButton lang={lang} />
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <div style={{ background: 'rgba(0,0,0,.22)', border: '1px solid var(--border)', borderRadius: 14, padding: '12px 12px', position: 'relative' }}>
+            <div style={{ fontSize: 12, color: 'var(--muted)' }}>⭐ {lang === 'en' ? 'Stars' : lang === 'ua' ? 'Зірки' : 'Звёзды'}</div>
+            <div className="balance-glow" style={{ fontWeight: 800, fontSize: 26, color: 'var(--orange)', marginTop: 4, lineHeight: 1 }}>⭐{stars}</div>
+            {balanceDiff ? (
+              <span style={{
+                position: 'absolute', top: 6, right: 8, color: '#4cff8f', fontWeight: 800, fontSize: 14,
+                animation: 'balance-plus 2.5s ease forwards', pointerEvents: 'none',
+              }}>+{balanceDiff}⭐</span>
+            ) : null}
+          </div>
+          <div style={{ background: 'rgba(0,0,0,.22)', border: '1px solid var(--border)', borderRadius: 14, padding: '12px 12px' }}>
+            <div style={{ fontSize: 12, color: 'var(--muted)' }}>₽ {lang === 'en' ? 'Rubles' : lang === 'ua' ? 'Рублі' : 'Рубли'}</div>
+            <div style={{ fontWeight: 800, fontSize: 26, color: '#fff', marginTop: 4, lineHeight: 1 }}>{fmtR(rubBal)} ₽</div>
+          </div>
+        </div>
+
+        {/* Обмін ₽ → ⭐ */}
+        <div style={{ marginTop: 12, background: 'rgba(0,0,0,.18)', border: '1px dashed rgba(255,255,255,.18)', borderRadius: 14, padding: '12px 12px' }}>
+          <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4 }}>
+            💱 {lang === 'en' ? 'Exchange ₽ → ⭐' : lang === 'ua' ? 'Обмін ₽ → ⭐' : 'Обмен ₽ → ⭐'}
+          </div>
+          <div style={{ fontSize: 11.5, color: 'var(--muted)', marginBottom: 8 }}>
+            {lang === 'en' ? 'One-way only: stars cannot be exchanged back to rubles.'
+              : lang === 'ua' ? 'Тільки в один бік: зірки назад у рублі не обмінюються.'
+              : 'Только в одну сторону: звёзды обратно в рубли не обмениваются.'}
+          </div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <input
+              type="number" min="1" inputMode="decimal"
+              placeholder={lang === 'en' ? 'Amount ₽' : 'Сумма ₽'}
+              value={exAmount}
+              onChange={e => { setExAmount(e.target.value); setExMsg(null) }}
+              style={{ ...inputStyle, flex: 1, padding: '10px 12px' }}
+            />
+            <button onClick={() => { setExAmount(String(Math.floor(rubBal))); setExMsg(null) }}
+              style={{ ...presetBtn(false), width: 'auto', padding: '0 12px', fontSize: 13 }}>
+              {lang === 'en' ? 'All' : 'Все'}
+            </button>
+          </div>
+          {exRub > 0 && rrub > 0 && (
+            <div style={{ fontSize: 13, color: '#FF6B6B', fontWeight: 600, margin: '8px 0 0', textAlign: 'center' }}>
+              {fmtR(exRub)} ₽ → <b>⭐{exStars}</b>
+            </div>
+          )}
+          {exMsg && <div style={{ fontSize: 13, marginTop: 8, textAlign: 'center', color: exMsg.ok ? '#4ade80' : '#ff6b6b' }}>{exMsg.text}</div>}
+          <button className="btn btn-primary" disabled={!canExchange}
+            onClick={doExchange}
+            style={{ marginTop: 10, background: 'linear-gradient(135deg, #e23744, #b3122a)', opacity: canExchange ? 1 : .5 }}>
+            {exLoading ? '⏳...' : (lang === 'en' ? 'Exchange' : lang === 'ua' ? 'Обміняти' : 'Обменять')}
+          </button>
         </div>
       </div>
 
@@ -337,7 +403,7 @@ export default function Balance({ me, lang, balanceDiff }: Props) {
             {casheraAmount >= 10 && rrub > 0 && (
               <div style={{ fontSize: 13, color: '#FF6B6B', fontWeight: 600, marginBottom: 10, textAlign: 'center', lineHeight: 1.5 }}>
                 <div>
-                  {casheraAmount} ₽ → <b>⭐{rubToStars(casheraAmount)}</b> {lang === 'en' ? 'to balance' : 'на баланс'}
+                  <b>+{casheraAmount} ₽</b> {lang === 'en' ? 'to ruble balance' : lang === 'ua' ? 'на рублёвий баланс' : 'на рублёвый баланс'}
                 </div>
                 {casheraFeePct > 0 && (
                   <div style={{ color: '#fff' }}>

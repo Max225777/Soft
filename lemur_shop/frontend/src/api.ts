@@ -51,7 +51,8 @@ export const api = {
   me:           () => req<Me>('/me'),
   setLang:      (lang: string) => req<{ ok: boolean }>('/set-lang', { method: 'POST', body: JSON.stringify({ lang }) }),
   categories:   () => req<Category[]>('/categories'),
-  buy:          (category: string) => req<BuyResult>('/buy', { method: 'POST', body: JSON.stringify({ category }) }),
+  buy:          (category: string, pay_with: 'stars' | 'rub' = 'stars') => req<BuyResult>('/buy', { method: 'POST', body: JSON.stringify({ category, pay_with }) }),
+  exchange:     (amount_rub: number) => req<{ ok: boolean; spent_rub: number; stars: number; balance_rub: number; balance_stars: number }>('/exchange', { method: 'POST', body: JSON.stringify({ amount_rub }) }),
   orders:       () => req<Order[]>('/orders'),
   getCode:      (orderId: number) => req<{ code: string }>(`/get-code/${orderId}`, { method: 'POST' }),
   checkSub:     () => req<{ subscribed: boolean }>('/check-sub'),
@@ -285,6 +286,7 @@ export interface Me {
   is_partner?: boolean
   bot_username: string
   cashera_fee_pct?: number
+  rub_per_star?: number
 }
 
 export interface PartnerLinkRow { id: number; title: string; code: string; url: string; invited: number; earned_usd: number }

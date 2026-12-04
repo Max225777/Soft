@@ -84,7 +84,7 @@ export default function App() {
         {tab === 'shop'     && <Shop     key="shop"     lang={lang} me={me} onGoToBalance={() => setTab('balance')} onGoToProfile={() => setTab('profile')} onBuy={refreshMe} />}
         {tab === 'profile'  && <Profile  key="profile"  me={me} lang={lang} onChangeLang={l => { setLang(l); localStorage.setItem(LANG_KEY, l); refreshMe() }} />}
         {tab === 'orders'   && <Orders   key="orders"   lang={lang} />}
-        {tab === 'balance'  && <Balance  key="balance"  me={me} lang={lang} balanceDiff={balanceDiff} />}
+        {tab === 'balance'  && <Balance  key="balance"  me={me} lang={lang} balanceDiff={balanceDiff} onRefresh={refreshMe} />}
         {tab === 'referral' && <Referral key="referral" lang={lang} botUsername={me?.bot_username ?? ''} />}
         {tab === 'partner'  && <Partner  key="partner"  lang={lang} me={me} />}
         {tab === 'admin'    && <Admin    key="admin" />}

@@ -144,18 +144,58 @@ const HEART_ICON = (
   </svg>
 )
 
+type PayWith = 'stars' | 'rub'
+
 interface ConfirmProps {
   cat: Category; me: Me | null; lang: Lang
-  onConfirm(): void; onCancel(): void
+  // Які баланси доступні для цього товару. Для товарів «тільки за рублі» — ['rub'].
+  currencies?: PayWith[]
+  onConfirm(payWith: PayWith): void; onCancel(): void; onGoToBalance(): void
 }
 
-function ConfirmModal({ cat, me, lang, onConfirm, onCancel }: ConfirmProps) {
+function ConfirmModal({ cat, me, lang, currencies = ['stars', 'rub'], onConfirm, onCancel, onGoToBalance }: ConfirmProps) {
   const T = getT(lang)
   const clicked = useRef(false)
+  const effStars = cat.discount_stars || cat.price_stars
+  const priceRub = starsToRub(effStars)
+  const balStars = me?.balance_stars ?? 0
+  const balRub = me?.balance_rub ?? 0
+  const enoughStars = balStars >= effStars
+  const enoughRub = balRub >= priceRub && priceRub > 0
+  const canStars = currencies.includes('stars')
+  const canRub = currencies.includes('rub')
+  // За замовчуванням — той баланс, якого вистачає (пріоритет зіркам).
+  const [payWith, setPayWith] = useState<PayWith>(
+    canStars && (enoughStars || !canRub || !enoughRub) ? 'stars' : 'rub'
+  )
+  const enough = payWith === 'stars' ? enoughStars : enoughRub
+  const L = {
+    ru: { from: 'Списать с баланса', stars: 'Звёзды', rub: 'Рубли', not_enough: 'Недостаточно средств на этом балансе', exch: 'Пополнить / обменять ₽ → ⭐ в меню баланса', pay: 'Оплатить' },
+    ua: { from: 'Списати з балансу', stars: 'Зірки', rub: 'Рублі', not_enough: 'Недостатньо коштів на цьому балансі', exch: 'Поповнити / обміняти ₽ → ⭐ у меню балансу', pay: 'Сплатити' },
+    en: { from: 'Pay from balance', stars: 'Stars', rub: 'Rubles', not_enough: 'Not enough funds on this balance', exch: 'Top up / exchange ₽ → ⭐ in balance menu', pay: 'Pay' },
+  }[lang]
+
   function handleConfirm() {
-    if (clicked.current) return
+    if (clicked.current || !enough) return
     clicked.current = true
-    onConfirm()
+    onConfirm(payWith)
+  }
+
+  const opt = (key: PayWith, title: string, bal: string, price: string, ok: boolean) => {
+    const active = payWith === key
+    return (
+      <button key={key} onClick={() => setPayWith(key)} style={{
+        flex: 1, textAlign: 'left', cursor: 'pointer', borderRadius: 14, padding: '12px 14px',
+        background: active ? 'rgba(226,55,68,.18)' : 'rgba(255,255,255,.04)',
+        border: '1.5px solid ' + (active ? '#e23744' : 'var(--border)'), color: 'var(--text)',
+      }}>
+        <div style={{ fontSize: 12, color: 'var(--muted)' }}>{title}</div>
+        <div style={{ fontWeight: 800, fontSize: 18, marginTop: 2 }}>{price}</div>
+        <div style={{ fontSize: 11, marginTop: 4, color: ok ? '#4ade80' : '#ff6b6b' }}>
+          {lang === 'en' ? 'balance' : 'баланс'}: {bal}
+        </div>
+      </button>
+    )
   }
 
   return createPortal(
@@ -187,42 +227,42 @@ function ConfirmModal({ cat, me, lang, onConfirm, onCancel }: ConfirmProps) {
           borderRadius: 14, padding: '14px 16px', marginBottom: 16,
         }}>
           <div style={{ fontSize: 38, lineHeight: 1 }}>{cat.flag}</div>
-          <div>
+          <div style={{ flex: 1 }}>
             <div style={{ fontWeight: 700, fontSize: 15 }}>{cat.title}</div>
             <div className="muted" style={{ fontSize: 12 }}>Telegram account</div>
           </div>
-        </div>
-
-        <div style={{
-          background: 'rgba(0,0,0,.25)', borderRadius: 14,
-          border: '1px solid var(--border)', padding: '14px 16px', marginBottom: 20,
-          display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-        }}>
-          <span style={{ fontWeight: 700, fontSize: 15 }}>{T.final_price}</span>
           {cat.discount_stars ? (
-            <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span style={{
-                fontSize: 12, fontWeight: 800, color: '#fff', background: 'linear-gradient(135deg,#ff3b30,#c0392b)',
-                borderRadius: 7, padding: '3px 8px',
-              }}>−{Math.round((1 - cat.discount_stars / cat.price_stars) * 100)}%</span>
-              <span style={{ textDecoration: 'line-through', color: 'var(--muted)', fontSize: 16 }}>⭐{cat.price_stars}</span>
-              <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
-                <span style={{ fontWeight: 800, fontSize: 24, color: 'var(--orange2)', lineHeight: 1 }}>⭐{cat.discount_stars}</span>
-                <span style={{ fontWeight: 400, fontSize: 12, color: 'var(--muted)' }}>({fmtRub(starsToRub(cat.discount_stars))} ₽)</span>
-              </span>
-            </span>
-          ) : (
-            <span style={{ fontWeight: 800, fontSize: 24, color: 'var(--orange)' }}>
-              ⭐{cat.price_stars}
-              <span style={{ fontWeight: 400, fontSize: 13, color: 'var(--muted)', marginLeft: 8 }}>({fmtRub(starsToRub(cat.price_stars))} ₽)</span>
-            </span>
-          )}
+            <span style={{
+              fontSize: 12, fontWeight: 800, color: '#fff', background: 'linear-gradient(135deg,#ff3b30,#c0392b)',
+              borderRadius: 7, padding: '3px 8px',
+            }}>−{Math.round((1 - cat.discount_stars / cat.price_stars) * 100)}%</span>
+          ) : null}
         </div>
 
-        <div style={{ display: 'flex', gap: 10 }}>
-          <button className="btn btn-secondary" style={{ flex: 1 }} onClick={onCancel}>{T.cancel}</button>
-          <button className="btn btn-primary" style={{ flex: 2 }} onClick={handleConfirm}>{T.confirm}</button>
+        {/* Вибір балансу */}
+        <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 8 }}>{L.from}</div>
+        <div style={{ display: 'flex', gap: 10, marginBottom: 10 }}>
+          {canStars && opt('stars', '⭐ ' + L.stars, `⭐${balStars}`, `⭐${effStars}`, enoughStars)}
+          {canRub && opt('rub', '₽ ' + L.rub, `${fmtRub(Math.floor(balRub))} ₽`, `${fmtRub(priceRub)} ₽`, enoughRub)}
         </div>
+
+        {!enough && (
+          <div style={{ fontSize: 13, color: '#ff6b6b', marginBottom: 8, textAlign: 'center' }}>{L.not_enough}</div>
+        )}
+
+        <div style={{ display: 'flex', gap: 10, marginTop: 6 }}>
+          <button className="btn btn-secondary" style={{ flex: 1 }} onClick={onCancel}>{T.cancel}</button>
+          <button className="btn btn-primary" style={{ flex: 2, opacity: enough ? 1 : .5 }} disabled={!enough} onClick={handleConfirm}>
+            {L.pay} {payWith === 'stars' ? `⭐${effStars}` : `${fmtRub(priceRub)} ₽`}
+          </button>
+        </div>
+
+        {/* Перехід у меню балансу (поповнення / обмін ₽→⭐) */}
+        <button onClick={onGoToBalance} style={{
+          width: '100%', marginTop: 12, padding: '11px 14px', borderRadius: 12, cursor: 'pointer',
+          background: 'transparent', border: '1px dashed rgba(255,255,255,.25)', color: 'var(--text2)',
+          fontSize: 13, fontWeight: 600,
+        }}>💱 {L.exch}</button>
       </div>
     </div>,
     document.body
@@ -391,7 +431,7 @@ export default function Shop({ lang, me, onGoToBalance, onGoToProfile, onBuy }: 
     }
   }
 
-  async function buy(cat: Category) {
+  async function buy(cat: Category, payWith: PayWith = 'stars') {
     if (buyingRef.current) return
     buyingRef.current = true
     setConfirmCat(null)
@@ -408,7 +448,7 @@ export default function Shop({ lang, me, onGoToBalance, onGoToProfile, onBuy }: 
     // умова рендера сама її не покаже.
     setTimeout(() => setInstrReady(true), 500)
     try {
-      const res = await api.buy(cat.category)
+      const res = await api.buy(cat.category, payWith)
       setPendingBuy(res)
       onBuy?.()
     } catch (e: any) {
@@ -774,8 +814,9 @@ export default function Shop({ lang, me, onGoToBalance, onGoToProfile, onBuy }: 
       {confirmCat && (
         <ConfirmModal
           cat={confirmCat} me={me} lang={lang}
-          onConfirm={() => buy(confirmCat)}
+          onConfirm={(pw) => buy(confirmCat, pw)}
           onCancel={() => setConfirmCat(null)}
+          onGoToBalance={() => { setConfirmCat(null); onGoToBalance() }}
         />
       )}
       <div className="page">
@@ -790,8 +831,8 @@ export default function Shop({ lang, me, onGoToBalance, onGoToProfile, onBuy }: 
             background: 'var(--card2)', border: '1px solid var(--border)', borderRadius: 12,
             padding: '6px 12px', flexShrink: 0,
           }}>
-            <span style={{ fontWeight: 800, fontSize: 15, color: 'var(--orange2)', lineHeight: 1 }}>{fmtRub(starsToRub(me?.balance_stars ?? 0))} ₽</span>
-            <span style={{ fontSize: 10, color: 'var(--muted)', marginTop: 2 }}>(⭐{me?.balance_stars ?? 0})</span>
+            <span style={{ fontWeight: 800, fontSize: 15, color: 'var(--orange2)', lineHeight: 1 }}>⭐{me?.balance_stars ?? 0}</span>
+            <span style={{ fontWeight: 700, fontSize: 12, color: 'var(--text2)', marginTop: 3 }}>{fmtRub(Math.floor(me?.balance_rub ?? 0))} ₽</span>
           </div>
         </div>
 
@@ -1225,7 +1266,8 @@ export default function Shop({ lang, me, onGoToBalance, onGoToProfile, onBuy }: 
             </div>
             <div style={{ textAlign: 'right' }}>
               <div className="text-orange-grad" style={{ fontWeight: 900, fontSize: 26, lineHeight: 1 }}>⭐{priceStars}</div>
-              <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 3 }}>⭐{priceStars} · {T.smm_balance_label} {fmtRub(starsToRub(balance))} ₽</div>
+              <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text2)', marginTop: 3 }}>≈ {fmtRub(starsToRub(priceStars))} ₽</div>
+              <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 2 }}>{T.smm_balance_label} ⭐{balance}</div>
             </div>
           </div>
 
@@ -1370,7 +1412,8 @@ export default function Shop({ lang, me, onGoToBalance, onGoToProfile, onBuy }: 
             </div>
             <div style={{ textAlign: 'right', flexShrink: 0 }}>
               <div className="text-green-grad" style={{ fontWeight: 900, fontSize: 18, lineHeight: 1 }}>⭐{isViews ? Math.round(svc.price_per_100_stars * 10) : svc.price_per_100_stars}</div>
-              <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 3 }}>{isViews ? T.smm_per_1000 : isReactions ? T.smm_per_100 : T.smm_per_100}</div>
+              <div style={{ fontSize: 11, color: 'var(--text2)', marginTop: 3, fontWeight: 700 }}>≈ {fmtRub(starsToRub(isViews ? Math.round(svc.price_per_100_stars * 10) : svc.price_per_100_stars))} ₽</div>
+              <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 2 }}>{isViews ? T.smm_per_1000 : isReactions ? T.smm_per_100 : T.smm_per_100}</div>
             </div>
           </div>
         )}
@@ -1488,8 +1531,9 @@ export default function Shop({ lang, me, onGoToBalance, onGoToProfile, onBuy }: 
             <div style={{ textAlign: 'right' }}>
               <div className="text-orange-grad" style={{ fontWeight: 900, fontSize: 26, lineHeight: 1 }}>⭐{priceStars}</div>
               <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 3 }}>
-                ⭐{priceStars} · {T.smm_balance_label} {fmtRub(starsToRub(balance))} ₽
+                <b style={{ fontSize: 13, color: 'var(--text2)' }}>≈ {fmtRub(starsToRub(priceStars))} ₽</b>
               </div>
+              <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 2 }}>{T.smm_balance_label} ⭐{balance}</div>
             </div>
           </div>
 

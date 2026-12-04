@@ -22,6 +22,7 @@ export default function Boost({ me, lang, onRefresh }: Props) {
   const svc = services[0]
   const priceStars = svc ? Math.round(quantity / 100 * svc.price_per_100_stars) : 0
   const balance = me?.balance_stars ?? 0
+  const toRub = (st: number) => Math.round(st * 0.013 * (me?.rate_rub ?? 0)).toLocaleString('ru-RU')
   const canBuy = link.trim().length > 0 && balance >= priceStars && !loading
 
   async function submit() {
@@ -81,6 +82,7 @@ export default function Boost({ me, lang, onRefresh }: Props) {
             </div>
             <div style={{ fontWeight: 800, fontSize: 18, color: 'var(--orange)', whiteSpace: 'nowrap' }}>
               ⭐{svc.price_per_100_stars}<span style={{ fontWeight: 400, fontSize: 12, color: 'var(--muted)' }}>/100</span>
+              <div style={{ fontWeight: 600, fontSize: 12, color: 'var(--muted)', textAlign: 'right' }}>≈ {toRub(svc.price_per_100_stars)} ₽</div>
             </div>
           </div>
 
@@ -122,7 +124,7 @@ export default function Boost({ me, lang, onRefresh }: Props) {
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
             <span style={{ color: 'var(--muted)', fontSize: 14 }}>{label.cost}:</span>
-            <span style={{ fontWeight: 800, fontSize: 22, color: 'var(--orange)' }}>⭐{priceStars}</span>
+            <span style={{ fontWeight: 800, fontSize: 22, color: 'var(--orange)' }}>⭐{priceStars}<span style={{ fontWeight: 600, fontSize: 14, color: 'var(--muted)', marginLeft: 8 }}>≈ {toRub(priceStars)} ₽</span></span>
           </div>
 
           {error && <div style={{ color: '#ff4444', fontSize: 13, marginBottom: 10 }}>❌ {error}</div>}
