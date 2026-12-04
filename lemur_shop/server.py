@@ -890,6 +890,17 @@ async def lifespan(app: FastAPI):
     log.info("Підключення до БД...")
     await create_tables()
     log.info("БД готова")
+    async def _rub_migrate_bg():
+        # Курс може бути тимчасово недоступний — пробуємо кілька разів у ЦЬОМУ ж запуску.
+        for _ in range(20):
+            try:
+                if await _rub_rate_or_none():
+                    await migrate_rub_balances_to_stars_once()
+                    return
+            except Exception as e:
+                log.warning("RUB→⭐ migration error: %s", e)
+            await asyncio.sleep(30)
+    asyncio.create_task(_rub_migrate_bg())
 
     _bot = Bot(token=settings.BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
     _dp = Dispatcher(storage=MemoryStorage())
@@ -1999,6 +2010,64 @@ async def api_get_code(order_id: int, user: User = Depends(get_current_user)):
 # Тільки реальні платні поповнення зараховують реферала (не адмінські видачі/бонуси)
 PAID_TOPUP_METHODS = ("stars", "cryptobot", "heleket", "sbp")
 
+
+# ─── Рублёвий баланс: усі поповнення, КРІМ Telegram Stars, ідуть у ₽ ─────────────
+async def _rub_rate_or_none() -> float | None:
+    try:
+        r = await get_rate("RUB")
+        return float(r) if r and float(r) > 0 else None
+    except Exception:
+        return None
+
+
+def _bal_str(user) -> str:
+    return f"⭐{user.balance_stars} · {float(user.balance_rub or 0):g} ₽"
+
+
+def _credit_topup(user, amount_usd: Decimal, rub_rate: float | None) -> tuple[str, int]:
+    """Зараховує поповнення ($) на РУБЛЬОВИЙ баланс за актуальним курсом.
+    Якщо курсу немає — фолбек на зірки, щоб не загубити гроші.
+    Повертає (текст «+N ₽» / «⭐+N», зарахованих зірок)."""
+    if rub_rate:
+        rub = Decimal(str(round(float(amount_usd) * rub_rate, 2)))
+        user.balance_rub = (user.balance_rub or Decimal("0")) + rub
+        return f"{float(rub):g} ₽", 0
+    stars = round(float(amount_usd) / settings.STAR_DISPLAY_USD)
+    user.balance_usd = user.balance_usd + amount_usd
+    user.balance_stars = user.balance_stars + stars
+    return f"⭐{stars}", stars
+
+
+async def migrate_rub_balances_to_stars_once() -> None:
+    """Одноразово: усі наявні рублёві залишки → у зірки (за курсом), ₽-баланс = 0."""
+    from lemur_shop.db.models import AppSetting
+    key = "rub_to_stars_migrated_v1"
+    async with AsyncSessionLocal() as s:
+        if await s.get(AppSetting, key):
+            return
+    rate = await _rub_rate_or_none()
+    if not rate:
+        log.warning("RUB→⭐ migration skipped: rate unavailable (retry next start)")
+        return
+    n = 0
+    async with AsyncSessionLocal() as s:
+        async with s.begin():
+            if await s.get(AppSetting, key, with_for_update=True):
+                return
+            users = (await s.execute(
+                select(User).where(User.balance_rub > 0).with_for_update()
+            )).scalars().all()
+            for u in users:
+                usd = float(u.balance_rub) / rate
+                stars = int(round(usd / settings.STAR_DISPLAY_USD))
+                u.balance_stars = u.balance_stars + stars
+                u.balance_usd = u.balance_usd + Decimal(str(round(usd, 2)))
+                log.info("RUB→⭐ migrate: user=%s %s₽ → ⭐%s", u.id, u.balance_rub, stars)
+                u.balance_rub = Decimal("0")
+                n += 1
+            s.add(AppSetting(key=key, value=f"done users={n} rate={rate}"))
+    log.info("RUB→⭐ migration done: %s users", n)
+
 _SUBSCRIBED_STATUSES = ("creator", "administrator", "member", "restricted")
 
 
@@ -3027,6 +3096,7 @@ async def crypto_notify(request: Request):
     # Idempotency: перевірка + запис в ОДНІЙ транзакції.
     # UNIQUE constraint на charge_id гарантує exactly-once через IntegrityError.
     stars_credited = 0
+    rub_rate = await _rub_rate_or_none()
     bal_before = 0
     try:
         async with AsyncSessionLocal() as s:
@@ -3035,10 +3105,8 @@ async def crypto_notify(request: Request):
                 if not user:
                     log.error("CryptoBot payment for unknown user=%s", user_id)
                     return Response(content="ok")
-                stars_credited = round(float(amount_usd) / settings.STAR_DISPLAY_USD)
-                bal_before = user.balance_stars
-                user.balance_usd   = user.balance_usd + amount_usd
-                user.balance_stars = user.balance_stars + stars_credited
+                bal_before = _bal_str(user)
+                added_s, stars_credited = _credit_topup(user, amount_usd, rub_rate)
                 s.add(TopUp(
                     user_id=user_id, amount_usd=amount_usd,
                     amount_stars=stars_credited, admin_id=-1,
@@ -3046,7 +3114,7 @@ async def crypto_notify(request: Request):
                     charge_id=f"crypto:{crypto_invoice_id}",
                 ))
                 log.info("CryptoBot paid: invoice=%s user=%s amount=%s stars=%s balance %s→%s",
-                         crypto_invoice_id, user_id, amount_usd, stars_credited, bal_before, user.balance_stars)
+                         crypto_invoice_id, user_id, amount_usd, stars_credited, bal_before, _bal_str(user))
     except IntegrityError:
         log.warning("CryptoBot DUPLICATE invoice_id=%s user=%s — skip", crypto_invoice_id, user_id)
         return Response(content="ok")
@@ -3057,8 +3125,8 @@ async def crypto_notify(request: Request):
             txt = (
                 f"💎 <b>Поповнення через CryptoBot!</b>\n\n"
                 f"👤 {uname} (<code>{user_id}</code>)\n"
-                f"💰 Зараховано: <b>${float(amount_usd):.2f} USDT = ⭐{stars_credited}</b>\n"
-                f"💫 Баланс: <b>⭐{user.balance_stars}</b>"
+                f"💰 Зараховано: <b>${float(amount_usd):.2f} USDT → {added_s}</b>\n"
+                f"💫 Баланс: <b>{_bal_str(user)}</b>"
             )
             for admin_id in settings.ADMIN_IDS:
                 try:
@@ -3069,8 +3137,8 @@ async def crypto_notify(request: Request):
             await _bot.send_message(
                 user_id,
                 f"✅ Баланс поповнено!\n\n"
-                f"💰 +${float(amount_usd):.2f} USDT = ⭐+{stars_credited}\n"
-                f"💫 Новий баланс: <b>⭐{user.balance_stars}</b>",
+                f"💰 +${float(amount_usd):.2f} USDT → +{added_s}\n"
+                f"💫 Новий баланс: <b>{_bal_str(user)}</b>",
                 parse_mode="HTML"
             )
         except Exception:
@@ -3163,6 +3231,7 @@ async def heleket_notify(request: Request):
         return Response(content="ok")
 
     stars_credited = 0
+    rub_rate = await _rub_rate_or_none()
     try:
         async with AsyncSessionLocal() as s:
             async with s.begin():
@@ -3170,10 +3239,8 @@ async def heleket_notify(request: Request):
                 if not user:
                     log.error("Heleket payment for unknown user=%s", user_id)
                     return Response(content="ok")
-                stars_credited = round(float(amount_usd) / settings.STAR_DISPLAY_USD)
-                bal_before = user.balance_stars
-                user.balance_usd = user.balance_usd + amount_usd
-                user.balance_stars = user.balance_stars + stars_credited
+                bal_before = _bal_str(user)
+                added_s, stars_credited = _credit_topup(user, amount_usd, rub_rate)
                 s.add(TopUp(
                     user_id=user_id, amount_usd=amount_usd,
                     amount_stars=stars_credited, admin_id=-1,
@@ -3181,7 +3248,7 @@ async def heleket_notify(request: Request):
                     charge_id=f"heleket:{htk_uuid}",
                 ))
                 log.info("Heleket paid: uuid=%s user=%s amount=%s stars=%s balance %s→%s",
-                         htk_uuid, user_id, amount_usd, stars_credited, bal_before, user.balance_stars)
+                         htk_uuid, user_id, amount_usd, stars_credited, bal_before, _bal_str(user))
     except IntegrityError:
         log.warning("Heleket DUPLICATE uuid=%s user=%s — skip", htk_uuid, user_id)
         return Response(content="ok")
@@ -3192,8 +3259,8 @@ async def heleket_notify(request: Request):
             txt = (
                 f"💎 <b>Поповнення через Heleket!</b>\n\n"
                 f"👤 {uname} (<code>{user_id}</code>)\n"
-                f"💰 Зараховано: <b>${float(amount_usd):.2f} = ⭐{stars_credited}</b>\n"
-                f"💫 Баланс: <b>⭐{user.balance_stars}</b>"
+                f"💰 Зараховано: <b>${float(amount_usd):.2f} → {added_s}</b>\n"
+                f"💫 Баланс: <b>{_bal_str(user)}</b>"
             )
             for admin_id in settings.ADMIN_IDS:
                 try:
@@ -3204,8 +3271,8 @@ async def heleket_notify(request: Request):
             await _bot.send_message(
                 user_id,
                 f"✅ Баланс поповнено!\n\n"
-                f"💰 +${float(amount_usd):.2f} = ⭐+{stars_credited}\n"
-                f"💫 Новий баланс: <b>⭐{user.balance_stars}</b>",
+                f"💰 +${float(amount_usd):.2f} → +{added_s}\n"
+                f"💫 Новий баланс: <b>{_bal_str(user)}</b>",
                 parse_mode="HTML"
             )
         except Exception:
@@ -3304,6 +3371,7 @@ async def _platega_credit(tx_id: str, payload: str) -> tuple[bool, str]:
         return False, f"bad payload: {payload!r}"
 
     stars_credited = 0
+    rub_rate = await _rub_rate_or_none()
     user = None
     try:
         async with AsyncSessionLocal() as s:
@@ -3312,10 +3380,8 @@ async def _platega_credit(tx_id: str, payload: str) -> tuple[bool, str]:
                 if not user:
                     log.error("Platega payment for unknown user=%s", user_id)
                     return False, f"user {user_id} not found"
-                stars_credited = round(float(amount_usd) / settings.STAR_DISPLAY_USD)
-                bal_before = user.balance_stars
-                user.balance_usd = user.balance_usd + amount_usd
-                user.balance_stars = user.balance_stars + stars_credited
+                bal_before = _bal_str(user)
+                added_s, stars_credited = _credit_topup(user, amount_usd, rub_rate)
                 s.add(TopUp(
                     user_id=user_id, amount_usd=amount_usd,
                     amount_stars=stars_credited, admin_id=-1,
@@ -3323,7 +3389,7 @@ async def _platega_credit(tx_id: str, payload: str) -> tuple[bool, str]:
                     charge_id=f"platega:{tx_id}",
                 ))
                 log.info("Platega paid: tx=%s user=%s amount=%s stars=%s balance %s→%s",
-                         tx_id, user_id, amount_usd, stars_credited, bal_before, user.balance_stars)
+                         tx_id, user_id, amount_usd, stars_credited, bal_before, _bal_str(user))
     except IntegrityError:
         log.warning("Platega DUPLICATE tx=%s user=%s — skip", tx_id, user_id)
         return False, f"already credited (duplicate) tx={tx_id}"
@@ -3334,8 +3400,8 @@ async def _platega_credit(tx_id: str, payload: str) -> tuple[bool, str]:
             txt = (
                 f"🏦 <b>Поповнення через СБП (Platega)!</b>\n\n"
                 f"👤 {uname} (<code>{user_id}</code>)\n"
-                f"💰 Зараховано: <b>${float(amount_usd):.2f} = ⭐{stars_credited}</b>\n"
-                f"💫 Баланс: <b>⭐{user.balance_stars}</b>"
+                f"💰 Зараховано: <b>${float(amount_usd):.2f} → {added_s}</b>\n"
+                f"💫 Баланс: <b>{_bal_str(user)}</b>"
             )
             for admin_id in settings.ADMIN_IDS:
                 try:
@@ -3346,14 +3412,14 @@ async def _platega_credit(tx_id: str, payload: str) -> tuple[bool, str]:
             await _bot.send_message(
                 user_id,
                 f"✅ Баланс поповнено!\n\n"
-                f"💰 +${float(amount_usd):.2f} = ⭐+{stars_credited}\n"
-                f"💫 Новий баланс: <b>⭐{user.balance_stars}</b>",
+                f"💰 +${float(amount_usd):.2f} → +{added_s}\n"
+                f"💫 Новий баланс: <b>{_bal_str(user)}</b>",
                 parse_mode="HTML",
             )
         except Exception:
             pass
     await qualify_referral_if_eligible(user_id)
-    return True, f"credited ⭐{stars_credited} to user {user_id}"
+    return True, f"credited {added_s} to user {user_id}"
 
 
 @app.post("/api/platega/notify")
