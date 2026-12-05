@@ -68,6 +68,10 @@ export default function Boost({ me, lang, onRefresh }: Props) {
     <div className="page">
       <h1 style={{ margin: '0 0 4px' }}>⚡ {label.title}</h1>
       <p className="muted" style={{ fontSize: 13, marginBottom: 20 }}>{label.desc}</p>
+      <div style={{ display: 'flex', gap: 6, marginTop: -12, marginBottom: 16 }}>
+        <span style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 999, padding: '6px 12px', fontWeight: 800, fontSize: 14, color: 'var(--orange2)' }}>⭐{balance}</span>
+        <span style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 999, padding: '6px 12px', fontWeight: 800, fontSize: 14 }}>{Math.floor(me?.balance_rub ?? 0).toLocaleString('ru-RU')} ₽</span>
+      </div>
 
       {!svc ? (
         <div className="card"><div className="skeleton" style={{ height: 80 }} /></div>

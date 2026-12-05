@@ -144,6 +144,22 @@ const HEART_ICON = (
   </svg>
 )
 
+// Два окремі баланси: ⭐ і ₽ (натискання — у меню балансу)
+function BalanceBar({ me, onClick, compact }: { me: Me | null; onClick?: () => void; compact?: boolean }) {
+  const pill: React.CSSProperties = {
+    display: 'inline-flex', alignItems: 'center', gap: 4,
+    background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 999,
+    padding: compact ? '5px 10px' : '7px 12px', fontWeight: 800, fontSize: compact ? 13 : 14, lineHeight: 1,
+    whiteSpace: 'nowrap',
+  }
+  return (
+    <div onClick={onClick} style={{ display: 'flex', gap: 6, cursor: onClick ? 'pointer' : 'default', flexShrink: 0 }}>
+      <span className="balance-glow" style={{ ...pill, color: 'var(--orange2)' }}>⭐{me?.balance_stars ?? 0}</span>
+      <span style={{ ...pill, color: '#fff' }}>{fmtRub(Math.floor(me?.balance_rub ?? 0))} ₽</span>
+    </div>
+  )
+}
+
 type PayWith = 'stars' | 'rub'
 
 interface ConfirmProps {
@@ -511,22 +527,14 @@ export default function Shop({ lang, me, onGoToBalance, onGoToProfile, onBuy }: 
 
   // ─── Головне меню ─────────────────────────────────────────────────────────
   if (view === 'menu') {
-    const starsBalance = me?.balance_stars ?? 0
     const H = HERO_TEXT[lang]
 
     return (
       <div className="page">
         <Snowfall />
-        {/* Top bar: маленький баланс у правому кутку */}
+        {/* Top bar: два баланси у правому кутку */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', marginBottom: 4 }}>
-          <div className="balance-glow" style={{
-            display: 'inline-flex', alignItems: 'baseline', gap: 5,
-            background: 'var(--card)', border: '1px solid var(--border)',
-            borderRadius: 999, padding: '7px 13px',
-          }}>
-            <span style={{ fontWeight: 800, fontSize: 15, color: 'var(--orange2)' }}>{fmtRub(starsToRub(starsBalance))} ₽</span>
-            <span style={{ fontWeight: 400, fontSize: 11, color: 'var(--muted)' }}>(⭐{starsBalance})</span>
-          </div>
+          <BalanceBar me={me} onClick={onGoToBalance} />
         </div>
 
         {/* Новогодняя плашка — красно-белое оформление, без эмодзи */}
@@ -826,14 +834,7 @@ export default function Shop({ lang, me, onGoToBalance, onGoToProfile, onBuy }: 
             background: 'var(--card2)', border: '1px solid var(--border)', cursor: 'pointer', fontSize: 20, color: 'var(--text2)', flexShrink: 0,
           }}>‹</button>
           <h1 style={{ margin: 0, flex: 1 }}>{T.tg_accounts}</h1>
-          <div style={{
-            display: 'flex', flexDirection: 'column', alignItems: 'flex-end',
-            background: 'var(--card2)', border: '1px solid var(--border)', borderRadius: 12,
-            padding: '6px 12px', flexShrink: 0,
-          }}>
-            <span style={{ fontWeight: 800, fontSize: 15, color: 'var(--orange2)', lineHeight: 1 }}>⭐{me?.balance_stars ?? 0}</span>
-            <span style={{ fontWeight: 700, fontSize: 12, color: 'var(--text2)', marginTop: 3 }}>{fmtRub(Math.floor(me?.balance_rub ?? 0))} ₽</span>
-          </div>
+          <BalanceBar me={me} onClick={onGoToBalance} compact />
         </div>
 
         {/* Инструкция по использованию аккаунтов (сворачиваемая) */}
@@ -959,10 +960,11 @@ export default function Shop({ lang, me, onGoToBalance, onGoToProfile, onBuy }: 
           width: 36, height: 36, borderRadius: 12, display: 'flex', alignItems: 'center', justifyContent: 'center',
           background: 'var(--card2)', border: '1px solid var(--border)', cursor: 'pointer', fontSize: 20, color: 'var(--text2)', flexShrink: 0,
         }}>‹</button>
-        <div>
+        <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontWeight: 800, fontSize: 20 }}>{T.tg_boost}</div>
           <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 1 }}>{T.smm_promo}</div>
         </div>
+        <BalanceBar me={me} onClick={onGoToBalance} compact />
       </div>
 
       {smmServices.length === 0 ? (
@@ -1130,10 +1132,11 @@ export default function Shop({ lang, me, onGoToBalance, onGoToProfile, onBuy }: 
             width: 36, height: 36, borderRadius: 12, display: 'flex', alignItems: 'center', justifyContent: 'center',
             background: 'var(--card2)', border: '1px solid var(--border)', cursor: 'pointer', fontSize: 20, color: 'var(--text2)', flexShrink: 0,
           }}>‹</button>
-          <div>
+          <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontWeight: 800, fontSize: 19 }}>{T.smm_reactions_title}</div>
             <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 1 }}>Telegram</div>
           </div>
+          <BalanceBar me={me} onClick={onGoToBalance} compact />
         </div>
 
         {/* Reaction picker */}
@@ -1267,7 +1270,7 @@ export default function Shop({ lang, me, onGoToBalance, onGoToProfile, onBuy }: 
             <div style={{ textAlign: 'right' }}>
               <div className="text-orange-grad" style={{ fontWeight: 900, fontSize: 26, lineHeight: 1 }}>⭐{priceStars}</div>
               <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text2)', marginTop: 3 }}>≈ {fmtRub(starsToRub(priceStars))} ₽</div>
-              <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 2 }}>{T.smm_balance_label} ⭐{balance}</div>
+              <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 2 }}>{T.smm_balance_label} ⭐{balance} · {fmtRub(Math.floor(me?.balance_rub ?? 0))} ₽</div>
             </div>
           </div>
 
@@ -1382,13 +1385,14 @@ export default function Shop({ lang, me, onGoToBalance, onGoToProfile, onBuy }: 
             width: 36, height: 36, borderRadius: 12, display: 'flex', alignItems: 'center', justifyContent: 'center',
             background: 'var(--card2)', border: '1px solid var(--border)', cursor: 'pointer', fontSize: 20, color: 'var(--text2)', flexShrink: 0,
           }}>‹</button>
-          <div>
+          <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontWeight: 800, fontSize: 19 }}>
               {isReactions ? '👎💩😱😢' : isViews ? '👁️' : '👥'}{' '}
               {isReactions ? T.smm_reactions_title : isViews ? T.smm_views_title : T.smm_subs_title}
             </div>
             <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 1 }}>Telegram</div>
           </div>
+          <BalanceBar me={me} onClick={onGoToBalance} compact />
         </div>
 
         {/* Hero service card */}
@@ -1533,7 +1537,7 @@ export default function Shop({ lang, me, onGoToBalance, onGoToProfile, onBuy }: 
               <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 3 }}>
                 <b style={{ fontSize: 13, color: 'var(--text2)' }}>≈ {fmtRub(starsToRub(priceStars))} ₽</b>
               </div>
-              <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 2 }}>{T.smm_balance_label} ⭐{balance}</div>
+              <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 2 }}>{T.smm_balance_label} ⭐{balance} · {fmtRub(Math.floor(me?.balance_rub ?? 0))} ₽</div>
             </div>
           </div>
 
